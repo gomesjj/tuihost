@@ -93,3 +93,7 @@ b'\x1b[<35;757;466M'
 b'\x1b[<35;769;469M'
 b'\x1b[<35;769;469M'
 b'\x1b[<35;769;469M'
+
+=================
+
+On the Mac, run pip install -e ".[dev]" again, because there's a new tuihost-fetch-libghostty command. Then run python -m tuihost.fetch_libghostty --force to try the macOS link step.
