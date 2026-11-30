@@ -160,6 +160,8 @@ raise SystemExit(run(HostConfig(argv=["f5-browser"], title="F5 Browser"), backen
   shell's prompt, a Textual app's `title`). PuiKit can't retitle the main window after it
   opens, so `window.py` calls `NSWindow.setTitle_` / `SetWindowTextW` on the backend's
   native handle (private attributes `_window` / `_hwnd`; a no-op elsewhere).
+  Alignment is the OS's: macOS 26 (Tahoe) left-aligns every window title; we keep the
+  native look rather than draw a custom title.
 - **Remembered per app** (keyed by a slug of `--title`):
   - window frame (size + position): PuiKit's `frame_autosave_name="tuihost.<slug>"` —
     NSUserDefaults on macOS, `HKCU` registry on Windows;
