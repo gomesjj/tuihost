@@ -10,5 +10,11 @@ python main.py --title "F5 Browser" -- f5-browser # a TUI
 python main.py --help                             # all options
 ```
 
-Needs libghostty-vt in PuiKit's `_bin/`; see
-[the design doc](docs/design/embedded-terminal-host.md#developer-setup-macos--windows).
+Setup (macOS / Windows):
+
+```sh
+pip install -e ".[dev]"
+python -m tuihost.fetch_libghostty     # installs libghostty-vt into PuiKit's _bin/
+```
+
+Details: [design doc](docs/design/embedded-terminal-host.md).

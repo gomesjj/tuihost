@@ -78,7 +78,10 @@ tuihost/
   __main__.py               ← `python -m tuihost`
   cli.py                    ← argparse → (backend, HostConfig)
   config.py                 ← HostConfig dataclass, defaults, exit policy
-  app.py                    ← backend creation, window layout, event loop, lifecycle
+  app.py                    ← backend, window layout, menu, shortcuts, zoom, event loop
+  window.py                 ← native main-window retitle (macOS NSWindow / Win32 HWND)
+  state.py                  ← per-app remembered settings (font size), JSON
+  fetch_libghostty.py       ← install/download libghostty-vt (adapted from PuiKit, MIT)
   _terminal.py              ← HostTerminalView: TerminalView + size reports (workaround)
 tests/
   test_cli.py               ← CLI/config tests + lifecycle tests on MemoryBackend
@@ -92,8 +95,8 @@ docs/design/
 
 ```txt
 tuihost [--backend B] [--title T] [--cols N] [--rows N] [--font-size PT]
-        [--cwd DIR] [--env NAME=VALUE]... [--keep-open close|on-error|always]
-        [--] [command ...]
+        [--fixed-title] [--no-remember] [--cwd DIR] [--env NAME=VALUE]...
+        [--keep-open close|on-error|always] [--] [command ...]
 ```
 
 Equivalent entry points: `python main.py …`, `python -m tuihost …`, `tuihost …`
@@ -102,9 +105,11 @@ Equivalent entry points: `python main.py …`, `python -m tuihost …`, `tuihost
 | Option | Default | Notes |
 | --- | --- | --- |
 | `--backend` | `gui` on macOS/Windows, `tui` elsewhere | Any `puikit.backends.create_backend` name: `gui`, `tui`, `macos`, `windows`, `web`, `memory` |
-| `--title` | `TUI Host` | Initial window title (GUI) |
-| `--cols` / `--rows` | `120` × `36` | Initial window size in cells (GUI/memory); min 20 × 5 |
-| `--font-size` | backend default (14 pt on macOS) | Base monospace font size (GUI/web) |
+| `--title` | `TUI Host` | Window title and app name (macOS app menu "Quit <title>"); also the key for remembered settings |
+| `--cols` / `--rows` | `120` × `36` | Initial window size in cells (GUI/memory); min 20 × 5. Giving either skips the remembered frame for that run |
+| `--font-size` | remembered, else 14 pt | Base monospace font size (GUI/web) |
+| `--fixed-title` | off | Don't follow the program's title |
+| `--no-remember` | off | Don't restore or save window frame and font size |
 | `--cwd` | current directory | Child working directory |
 | `--env` | — | Repeatable; merged over the inherited environment |
 | `--keep-open` | `on-error` | After the child exits: `close` always closes; `on-error` stays open on a non-zero exit or a signal; `always` stays open. When open, TerminalView shows the exit status and Enter restarts the child |
@@ -142,6 +147,24 @@ raise SystemExit(run(HostConfig(argv=["f5-browser"], title="F5 Browser"), backen
 - Quit: Cmd+Q (macOS), window close button, or the child exiting per `--keep-open`.
   The child is always hung up when the host exits.
 - Redraws only on consumed events and resize (no repaint on every mouse move).
+- **Menu bar** (`panel.set_menu_bar`; native on macOS, in-window HMENU on Windows; none on
+  TUI): *Edit* Copy / Paste · *View* Bigger Text / Smaller Text / Actual Size ·
+  *Help* About (message box: command, tuihost and PuiKit versions). macOS adds the
+  application menu with Quit. Menu shortcuts are display hints only.
+- **Host shortcuts**, checked *before* the terminal sees the key (otherwise Ctrl+= would
+  reach the program on Windows): Cmd (macOS) / Ctrl (Windows) + `=`/`+` bigger, `-`
+  smaller, `0` actual size; Cmd+Q quits on macOS. Everything else goes to the program.
+- **Font zoom**: `backend.set_base_font` at run time, 1 pt steps, 8–36 pt. The window keeps
+  its pixel size, so the grid gains/loses cells and the program gets a resize.
+- **Title**: follows the program's OSC 0/2 title as `"<title> — <program title>"` (a
+  shell's prompt, a Textual app's `title`). PuiKit can't retitle the main window after it
+  opens, so `window.py` calls `NSWindow.setTitle_` / `SetWindowTextW` on the backend's
+  native handle (private attributes `_window` / `_hwnd`; a no-op elsewhere).
+- **Remembered per app** (keyed by a slug of `--title`):
+  - window frame (size + position): PuiKit's `frame_autosave_name="tuihost.<slug>"` —
+    NSUserDefaults on macOS, `HKCU` registry on Windows;
+  - font size: `state.json` in `~/Library/Application Support/tuihost` (macOS),
+    `%APPDATA%\tuihost` (Windows), `~/.config/tuihost` (elsewhere).
 
 ### Upstream issues & workarounds
 
@@ -156,12 +179,10 @@ does) and prints the raw bytes received. Run it *inside* the host:
 
 ### Not yet implemented
 
-- Window title following the child's OSC title: PuiKit exposes no API to retitle the main
-  window at runtime (only the initial `title=`); needs an upstream addition or a
-  backend-specific call.
-- App menu (About, Copy/Paste, font size ±) via `backend.set_menu_bar`.
-- Remembering window size/position (`frame_autosave_name` backend option).
-- App icon / Dock name: comes from the packaged `.app` bundle / Windows exe resources.
+- App icon / Dock name: comes from the packaged `.app` bundle / Windows exe resources
+  (a source run shows Python's icon and name in the Dock).
+- *Edit ▸ Copy* is always enabled (PuiKit exposes no public "has selection").
+- Restarting the program from the menu (Enter restarts it once it has exited).
 
 ### Dependencies
 
@@ -178,22 +199,36 @@ The version must match `LIBGHOSTTY_VERSION` in `puikit/_ghostty.py` (currently *
 - Linux: no binary published (build from source with zig); not needed for the target
   platforms, so on Linux only the unit tests run.
 
-PuiKit's repo provides helper scripts we can reuse (stdlib only):
+`python -m tuihost.fetch_libghostty` (console script `tuihost-fetch-libghostty`) installs
+it. Adapted from PuiKit's `scripts/fetch_libghostty.py` (MIT), which is not in the wheel
+and defaults to a *checkout's* `puikit/_bin/`. Ours:
 
-- `scripts/fetch_libghostty.py [--dest DIR] [--force]` — reads `LIBGHOSTTY_VERSION` from
-  the source, downloads from release.files.ghostty.org, verifies SHA-256 pins, and does
-  the macOS `.a` → `.dylib` link. Default `--dest` is the *checkout's* `puikit/_bin/`, so
-  for a pip-installed PuiKit point it at the venv's copy (see below).
-- `scripts/fetch_fonts.py` — downloads the Noto Sans / Noto Sans Mono faces (+ OFL) into
-  `puikit/fonts/`; only needed for a source checkout (the wheel already has them).
+| Use | Command |
+| --- | --- |
+| Dev setup / build machine with internet | `python -m tuihost.fetch_libghostty` |
+| Offline lab: install from a carried zip | `python -m tuihost.fetch_libghostty --zip ghostty-vt-1.0.1-….zip` |
+| Prepare an offline bundle (any OS) | `python -m tuihost.fetch_libghostty --download-only DIR --target all` |
+| Packaging into another directory | `… --dest build/…/puikit/_bin` (and `--target` when cross-staging Windows) |
+
+- Version: `LIBGHOSTTY_VERSION` from the *installed* `puikit/_ghostty.py` (read without
+  importing PuiKit); `--version` overrides.
+- Every download and every `--zip` is checked against the SHA-256 in `PINS` (copied from
+  PuiKit; a new libghostty version needs a new row).
+- macOS links the xcframework's static `.a` into a universal `.dylib` with `clang`
+  (needs Xcode CLT, also in the lab); Windows just extracts the DLL.
+- After a native install it loads the library and checks the version it reports;
+  already-installed matching versions are left alone (`--force` reinstalls).
+- `tuihost` prints this command when the library is missing.
+
+PuiKit's `scripts/fetch_fonts.py` is only needed for a PuiKit source checkout (the wheel
+already has the fonts).
 
 ### Developer setup (macOS / Windows)
 
 ```sh
 python3 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
-.venv/bin/python ~/wp-infra/puikit/scripts/fetch_libghostty.py --dest \
-  "$(.venv/bin/python -c 'import os, puikit; print(os.path.join(os.path.dirname(puikit.__file__), "_bin"))')"
+.venv/bin/python -m tuihost.fetch_libghostty
 .venv/bin/python -m pytest
 .venv/bin/python main.py
 ```
@@ -226,15 +261,18 @@ developed here, copied over, then tested. Consequences:
   - source of `tuihost/` and the app(s) under test;
   - a wheelhouse from `pip download --only-binary=:all: --platform <tag> --python-version <x.y>`
     for `puikit`, PyObjC (macOS) / numpy (Windows), Textual and app dependencies, Nuitka;
-  - libghostty-vt binaries pre-placed for PuiKit's `_bin/` and Noto fonts for
-    `puikit/fonts/`, produced outside the lab with `fetch_libghostty.py --dest …` and
-    `fetch_fonts.py` (both need internet; do the macOS fetch on a Mac for the clang link);
+  - the libghostty-vt release zips from
+    `python -m tuihost.fetch_libghostty --download-only bundle/ghostty --target all`
+    (any OS); in the lab `--zip` installs them, SHA-256-checked (the macOS link runs
+    there, with Xcode CLT). The Noto fonts come with the PuiKit wheel;
   - a `install.sh` / `install.ps1` doing `pip install --no-index --find-links wheelhouse`.
 - **Nuitka downloads on first use:** on Windows it fetches MinGW64/ccache/Dependency Walker,
   and on macOS it needs Xcode Command Line Tools. Pre-install these in the lab or copy
   Nuitka's download cache; alternatively, build here/CI and copy only the built artefacts.
-- **Lab smoke checklist** (manual): launch, window title/icon, menu Copy/Paste, resize,
-  Quit closes child, child exit closes window, all three apps.
+- **Lab smoke checklist** (manual): launch; title follows the program; menu Copy/Paste and
+  About; zoom in/out/reset by menu and keys; resize; size, position and font restored on
+  relaunch; mouse click/scroll/hover in Textual; Quit closes child; child exit closes
+  window; all three apps.
 
 ---
 
@@ -255,8 +293,9 @@ developed here, copied over, then tested. Consequences:
 
 1. **Spike — done (passed):** f5-browser, f5-pool-members and apic-browser (all Textual)
    run correctly inside `TerminalView`. Three consumers confirm the host should stay generic.
-2. **Host package — in progress:** CLI, `HostConfig`, window, lifecycle and tests (on
-   `MemoryBackend`) done; next: menu, window title, size persistence.
+2. **Host package — done:** CLI, `HostConfig`, window, lifecycle, mouse fix, menu,
+   shortcuts, font zoom, title following, remembered frame/font, libghostty fetcher;
+   tests on `MemoryBackend`.
 3. **Packaging:** standalone builds, bundled libghostty-vt, single- vs two-exe decision,
    signing.
 4. **Adoption:** f5-browser build targets and README section.
