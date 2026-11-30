@@ -1,0 +1,287 @@
+# Embedded Terminal Host — Design Document
+
+## Problem
+
+Python TUIs are our preferred way of shipping utilities, but many users struggle with
+Python installs and virtual environments. Nuitka-compiled binaries work on Windows and
+macOS, yet integrate poorly with the desktop:
+
+- No Dock/Taskbar presence or app menu once the TUI is running in a terminal.
+- `onefile` mode is slow to start, especially on macOS.
+- Native terminal emulators give an inconsistent experience (Windows conhost, etc.).
+- `standalone` mode (a plain directory of files) feels even less integrated.
+
+---
+
+## Goals / Non-goals
+
+### Goals
+
+- Native window per app (Dock/Taskbar icon, app name, menu) hosting an embedded terminal.
+- Framework-agnostic: any TUI (Textual, PuiKit, curses, …) runs unchanged.
+- No changes to f5-browser's Textual code, look and feel.
+- macOS and Windows; Linux keeps the existing terminal-only build.
+
+### Non-goals
+
+- Migrating f5-browser from Textual to PuiKit.
+- Writing our own GUI toolkit or terminal renderer.
+- SwiftUI/Swift host (adds a second language and toolchain for no gain).
+
+---
+
+## Solution
+
+A small **host** package, `tuihost`, built on [PuiKit](https://github.com/crftwr/puikit)
+(MIT) as a pinned dependency. It opens one native window with a full-window
+`TerminalView` and runs the TUI as a child process on a PTY.
+
+PuiKit already provides every layer required:
+
+| Layer | PuiKit module | Notes |
+| --- | --- | --- |
+| PTY | `puikit/_pty.py` | `os.forkpty` on POSIX, ConPTY on Windows 10 1809+ |
+| VT emulation | `puikit/_ghostty.py` | ctypes binding to libghostty-vt 1.0.1 |
+| Terminal widget | `puikit/widgets/terminal_view.py` | `TerminalView(argv, cwd, env, on_title, …)` |
+| macOS window | `puikit/backends/macos_backend.py` | PyObjC / AppKit |
+| Windows window | `puikit/backends/windows_backend.py` | raw ctypes, Direct2D + DirectWrite |
+
+Because the host only exchanges bytes with the child over the PTY, it is independent of
+the TUI framework.
+
+---
+
+## Architecture
+
+```txt
+┌──────────────── tuihost (GUI process) ────────────────┐
+│ PuiKit GUI backend (AppKit / Win32)                   │
+│   └── Panel                                           │
+│        └── TerminalView ── libghostty-vt (VT state)   │
+│               │  ▲                                    │
+│        keys/mouse│  │output bytes                     │
+│               ▼  │                                    │
+│             PtyProcess (forkpty / ConPTY)             │
+└───────────────┬───────────────────────────────────────┘
+                │ PTY
+        ┌───────▼────────┐
+        │ child TUI      │  e.g. f5-browser (Textual), unchanged
+        └────────────────┘
+```
+
+### Repository layout
+
+```txt
+main.py                     ← checkout entry point, like PuiKit's examples
+tuihost/
+  __init__.py               ← public API: HostConfig, run(), __version__
+  __main__.py               ← `python -m tuihost`
+  cli.py                    ← argparse → (backend, HostConfig)
+  config.py                 ← HostConfig dataclass, defaults, exit policy
+  app.py                    ← backend creation, window layout, event loop, lifecycle
+  _terminal.py              ← HostTerminalView: TerminalView + size reports (workaround)
+tests/
+  test_cli.py               ← CLI/config tests + lifecycle tests on MemoryBackend
+  manual/mouse_probe.py     ← prints raw mouse bytes (run inside the host)
+docs/design/
+```
+
+**Rule:** `tuihost` knows nothing about the apps it hosts; it only receives an `argv`.
+
+### Command line
+
+```txt
+tuihost [--backend B] [--title T] [--cols N] [--rows N] [--font-size PT]
+        [--cwd DIR] [--env NAME=VALUE]... [--keep-open close|on-error|always]
+        [--] [command ...]
+```
+
+Equivalent entry points: `python main.py …`, `python -m tuihost …`, `tuihost …`
+(console script).
+
+| Option | Default | Notes |
+| --- | --- | --- |
+| `--backend` | `gui` on macOS/Windows, `tui` elsewhere | Any `puikit.backends.create_backend` name: `gui`, `tui`, `macos`, `windows`, `web`, `memory` |
+| `--title` | `TUI Host` | Initial window title (GUI) |
+| `--cols` / `--rows` | `120` × `36` | Initial window size in cells (GUI/memory); min 20 × 5 |
+| `--font-size` | backend default (14 pt on macOS) | Base monospace font size (GUI/web) |
+| `--cwd` | current directory | Child working directory |
+| `--env` | — | Repeatable; merged over the inherited environment |
+| `--keep-open` | `on-error` | After the child exits: `close` always closes; `on-error` stays open on a non-zero exit or a signal; `always` stays open. When open, TerminalView shows the exit status and Enter restarts the child |
+| `command` | user's login shell (`$SHELL -l`, `%COMSPEC%` on Windows) | Use `--` before a command that has options of its own |
+
+Examples:
+
+```sh
+python main.py                                        # shell in a native window
+python main.py --backend tui                          # nested in the current terminal
+python main.py --title "F5 Browser" -- f5-browser --debug
+python main.py --cols 160 --rows 48 --font-size 13 -- apic-browser
+```
+
+Process exit code: the child's exit code (1 if killed by a signal; 0 if the window was
+closed while it was running); 2 if the embedded terminal is unavailable.
+
+### Python API
+
+```python
+from tuihost import HostConfig, run
+
+raise SystemExit(run(HostConfig(argv=["f5-browser"], title="F5 Browser"), backend="gui"))
+```
+
+### Host behaviour
+
+- Window: one full-window `TerminalView` (`surface: content`, 4 px padding), focused at
+  start, so all keys including Tab go to the child.
+- Child environment: inherited (+ `--env`). PuiKit adds `TERM=xterm-256color`,
+  `COLORTERM=truecolor`, `LANG=en_US.UTF-8` when no locale is set (Finder launches have
+  none), and `TERM_PROGRAM=tuihost` / `TERM_PROGRAM_VERSION`.
+- Clipboard (PuiKit): Cmd+C/Cmd+V on macOS; Ctrl+Shift+C/V elsewhere; on Windows plain
+  Ctrl+C copies a selection and Ctrl+V pastes. Right-click copies/pastes.
+- Quit: Cmd+Q (macOS), window close button, or the child exiting per `--keep-open`.
+  The child is always hung up when the host exits.
+- Redraws only on consumed events and resize (no repaint on every mouse move).
+
+### Upstream issues & workarounds
+
+| Issue (PuiKit 1.36) | Effect | Workaround in tuihost | Upstream |
+| --- | --- | --- | --- |
+| libghostty-vt size callback (`GHOSTTY_TERMINAL_OPT_SIZE`) not set, so no XTWINOPS answers or mode 2048 in-band size report | Textual sees mode 2048 as supported, enables SGR-pixel mouse (1016), never gets the pixel/cell ratio and reads pixel coordinates as cells: **no mouse input works** | `tuihost/_terminal.py`: `HostTerminalView` registers the callback, reporting live cols/rows and PuiKit's mouse-encoder cell size (`_MCELL_W` × `_MCELL_H` = 10 × 20) so pixels and size share one scale | To report; remove the subclass once fixed |
+| macOS: every mouse move is delivered twice (window `acceptsMouseMovedEvents` + view tracking area) and same-cell moves aren't filtered | Redundant motion reports; harmless | None | To report |
+
+Diagnostics: `tests/manual/mouse_probe.py [--pixels]` enables mouse tracking (as Textual
+does) and prints the raw bytes received. Run it *inside* the host:
+`python main.py -- python3 tests/manual/mouse_probe.py`.
+
+### Not yet implemented
+
+- Window title following the child's OSC title: PuiKit exposes no API to retitle the main
+  window at runtime (only the initial `title=`); needs an upstream addition or a
+  backend-specific call.
+- App menu (About, Copy/Paste, font size ±) via `backend.set_menu_bar`.
+- Remembering window size/position (`frame_autosave_name` backend option).
+- App icon / Dock name: comes from the packaged `.app` bundle / Windows exe resources.
+
+### Dependencies
+
+`puikit` is a hard dependency (`pyproject.toml`); it pulls PyObjC on macOS and numpy on
+Windows. Dev extra: `pip install -e ".[dev]"` (pytest).
+
+The PyPI wheel ships the Noto fonts (`puikit/fonts/`) but **not** libghostty-vt. Without
+it `tuihost` exits with *"embedded terminal unavailable: libghostty-vt not found"*.
+The version must match `LIBGHOSTTY_VERSION` in `puikit/_ghostty.py` (currently **1.0.1**):
+
+- macOS: `ghostty-vt-1.0.1.xcframework.zip` → static universal `libghostty-vt.a`, linked
+  into `libghostty-vt.dylib` with the system clang (needs Xcode Command Line Tools)
+- Windows: `ghostty-vt-1.0.1-x86_64-windows-gnu.zip` → `ghostty-vt.dll` as is
+- Linux: no binary published (build from source with zig); not needed for the target
+  platforms, so on Linux only the unit tests run.
+
+PuiKit's repo provides helper scripts we can reuse (stdlib only):
+
+- `scripts/fetch_libghostty.py [--dest DIR] [--force]` — reads `LIBGHOSTTY_VERSION` from
+  the source, downloads from release.files.ghostty.org, verifies SHA-256 pins, and does
+  the macOS `.a` → `.dylib` link. Default `--dest` is the *checkout's* `puikit/_bin/`, so
+  for a pip-installed PuiKit point it at the venv's copy (see below).
+- `scripts/fetch_fonts.py` — downloads the Noto Sans / Noto Sans Mono faces (+ OFL) into
+  `puikit/fonts/`; only needed for a source checkout (the wheel already has them).
+
+### Developer setup (macOS / Windows)
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev]"
+.venv/bin/python ~/wp-infra/puikit/scripts/fetch_libghostty.py --dest \
+  "$(.venv/bin/python -c 'import os, puikit; print(os.path.join(os.path.dirname(puikit.__file__), "_bin"))')"
+.venv/bin/python -m pytest
+.venv/bin/python main.py
+```
+
+---
+
+## Packaging
+
+- Nuitka mode **app** (not standalone or onefile) for faster startup.
+  - macOS: `.app` bundle (`icon, `Info.plist`), signed and notarized.
+  - Windows: directory + installer (Inno Setup or MSIX), Authenticode-signed.
+- Launching the child from a frozen build — to be decided in the spike:
+  1. **Single executable, re-exec self** with a mode switch (e.g. `TUIHOST_CHILD=1`).
+  2. **Two executables**: GUI-subsystem host + console-subsystem TUI. Likely required on
+     Windows, since a GUI-subsystem process does not get a console under ConPTY.
+- New scripts `build_macos.sh` and `build_windows.ps1`; existing `build.sh` (RHEL, TUI-only)
+  is unchanged.
+
+---
+
+## Development & test workflow (offline lab)
+
+macOS/Windows test machines are in a lab with no internet or repo access. Code is
+developed here, copied over, then tested. Consequences:
+
+- **Test locally what doesn't need a GUI:** `HostConfig`/CLI parsing, child argv/env
+  construction and lifecycle logic, using PuiKit's `MemoryBackend` (runs on Linux).
+- **Offline bundle** produced by a script (e.g. `scripts/make_offline_bundle.sh`), one zip
+  per target platform containing:
+  - source of `tuihost/` and the app(s) under test;
+  - a wheelhouse from `pip download --only-binary=:all: --platform <tag> --python-version <x.y>`
+    for `puikit`, PyObjC (macOS) / numpy (Windows), Textual and app dependencies, Nuitka;
+  - libghostty-vt binaries pre-placed for PuiKit's `_bin/` and Noto fonts for
+    `puikit/fonts/`, produced outside the lab with `fetch_libghostty.py --dest …` and
+    `fetch_fonts.py` (both need internet; do the macOS fetch on a Mac for the clang link);
+  - a `install.sh` / `install.ps1` doing `pip install --no-index --find-links wheelhouse`.
+- **Nuitka downloads on first use:** on Windows it fetches MinGW64/ccache/Dependency Walker,
+  and on macOS it needs Xcode Command Line Tools. Pre-install these in the lab or copy
+  Nuitka's download cache; alternatively, build here/CI and copy only the built artefacts.
+- **Lab smoke checklist** (manual): launch, window title/icon, menu Copy/Paste, resize,
+  Quit closes child, child exit closes window, all three apps.
+
+---
+
+## Alternatives considered
+
+| Option | Framework-agnostic | Effort | Verdict |
+| --- | --- | --- | --- |
+| PuiKit `TerminalView` host | Yes | Low–Med | **Chosen** |
+| pywebview + xterm.js + own PTY | Yes | Med | Fallback if spike fails |
+| textual-serve + pywebview | No (Textual only) | Low | Rejected: framework-locked |
+| Own toolkit on libghostty-vt | Yes | Very high | Rejected: duplicates PuiKit |
+| Bundle/launch a third-party terminal | Yes | Low | Rejected: no Dock/Taskbar integration |
+| Migrate f5-browser to PuiKit | n/a | High | Rejected: full rewrite, different look and feel |
+
+---
+
+## Plan
+
+1. **Spike — done (passed):** f5-browser, f5-pool-members and apic-browser (all Textual)
+   run correctly inside `TerminalView`. Three consumers confirm the host should stay generic.
+2. **Host package — in progress:** CLI, `HostConfig`, window, lifecycle and tests (on
+   `MemoryBackend`) done; next: menu, window title, size persistence.
+3. **Packaging:** standalone builds, bundled libghostty-vt, single- vs two-exe decision,
+   signing.
+4. **Adoption:** f5-browser build targets and README section.
+5. **Hardening:** CI matrix (macOS arm64/x86_64, Windows x64) with a launch smoke test;
+   pin PuiKit and libghostty-vt.
+
+---
+
+## Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| `TerminalView` / `_ghostty.py` are labelled "prototype" (e.g. no bracketed paste yet) | Spike passed with three apps; report/contribute upstream |
+| Lab has no internet/repo access | Offline bundle (wheelhouse + libghostty + Nuitka caches); see above |
+| Single upstream maintainer | Pin version; MIT allows vendoring the pinned release if needed |
+| libghostty-vt C ABI changes | Pin to PuiKit's `LIBGHOSTTY_VERSION` (1.0.1); PuiKit checks library version compatibility |
+| Windows ConPTY / console-subsystem packaging | Resolve in spike; two-exe fallback |
+| Gatekeeper / SmartScreen warnings | Code signing and notarization |
+
+---
+
+## Open questions
+
+- Target OS/architectures (macOS arm64 only? Windows ARM64?).
+- Is a two-executable layout acceptable on Windows?
+- Are code-signing certificates available (Apple Developer ID, Authenticode)?
+- One host per app (branded), or a shared launcher for several tools
+  (f5-browser, f5-pool-members, apic-browser)?

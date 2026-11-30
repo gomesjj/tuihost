@@ -1,0 +1,108 @@
+On your Mac:
+
+.venv/bin/pip install -e ".[dev]"
+.venv/bin/python ~/repos/puikit/scripts/fetch_libghostty.py --dest \
+  "$(.venv/bin/python -c 'import os,puikit;print(os.path.join(os.path.dirname(puikit.__file__),"_bin"))')"
+.venv/bin/python main.py
+
+========
+Mouse probe
+
+ zsh $ python tests/manual/mouse_probe.py
+TERM=xterm-256color TERM_PROGRAM=tuihost modes=1000,1002,1003,1006 - q quits
+
+right-click
+
+b'\x1b[<2;20;19M\x1b[<2;20;19m'
+
+left-click
+b'\x1b[<0;20;19M'
+b'\x1b[<0;20;19m'
+
+
+b'\x1b[<35;37;4M'
+b'\x1b[<35;37;4M'
+b'\x1b[<35;37;4M'
+b'\x1b[<35;37;4M'
+b'\x1b[<35;37;4M'
+b'\x1b[<35;37;4M'
+b'\x1b[<35;38;5M'
+b'\x1b[<35;38;5M'
+b'\x1b[<35;38;5M'
+b'\x1b[<35;38;5M'
+b'\x1b[<35;38;5M'
+b'\x1b[<35;38;5M'
+b'\x1b[<35;38;5M'
+b'\x1b[<35;38;5M'
+b'\x1b[<35;38;6M'
+b'\x1b[<35;38;6M'
+b'\x1b[<35;39;6M'
+b'\x1b[<35;39;6M'
+b'\x1b[<35;39;6M'
+b'\x1b[<35;39;6M'
+b'\x1b[<35;38;6M'
+b'\x1b[<35;38;6M'
+b'\x1b[<35;38;7M'
+b'\x1b[<35;38;7M'
+b'\x1b[<35;38;7M'
+b'\x1b[<35;38;7M'
+b'\x1b[<35;37;7M'
+b'\x1b[<35;37;7M'
+b'\x1b[<35;37;7M'
+b'\x1b[<35;37;7M'
+b'\x1b[<35;36;7M'
+
+ zsh $ python tests/manual/mouse_probe.py --pixels
+TERM=xterm-256color TERM_PROGRAM=tuihost modes=1000,1002,1003,1006,1016 - q quits
+
+right-click
+b'\x1b[<2;942;424M\x1b[<2;942;424m'
+
+left-click
+b'\x1b[<0;942;424M'
+b'\x1b[<0;942;424m'
+
+b'\x1b[<35;347;432M'
+b'\x1b[<35;347;432M'
+b'\x1b[<35;346;431M'
+b'\x1b[<35;346;431M'
+b'\x1b[<35;346;431M'
+b'\x1b[<35;346;431M'
+b'\x1b[<35;342;431M'
+b'\x1b[<35;342;431M'
+b'\x1b[<35;322;431M'
+b'\x1b[<35;322;431M'
+b'\x1b[<35;319;431M'
+b'\x1b[<35;319;431M'
+b'\x1b[<35;318;431M'
+b'\x1b[<35;318;431M'
+b'\x1b[<35;319;431M'
+b'\x1b[<35;319;431M'
+b'\x1b[<35;320;431M'
+b'\x1b[<35;320;431M'
+b'\x1b[<35;325;431M'
+b'\x1b[<35;325;431M'
+b'\x1b[<35;383;433M'
+b'\x1b[<35;383;433M'
+b'\x1b[<35;473;439M'
+b'\x1b[<35;473;439M'
+b'\x1b[<35;660;455M'
+b'\x1b[<35;660;455M'
+b'\x1b[<35;757;466M'
+b'\x1b[<35;757;466M'
+b'\x1b[<35;769;469M'
+b'\x1b[<35;769;469M'
+b'\x1b[<35;769;469M'
+
+=================
+
+On the Mac, run pip install -e ".[dev]" again, because there's a new tuihost-fetch-libghostty command. Then run python -m tuihost.fetch_libghostty --force to try the macOS link step.
+
+========= test build
+
+Nuitka-Options:WARNING: For application bundles, you ought to specify an icon with '--macos-app-icon=...' otherwise a dock icon may not be present.
+Nuitka-Options:WARNING: Specify the value as 'none' value to disable this warning.
+
+
+tuihost: super(): arg[0] deleted
+tuihost: running in this terminal instead
