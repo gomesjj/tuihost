@@ -13,10 +13,12 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+build = ["nuitka>=2.5", "ordered-set", "zstandard"]
 
 [project.scripts]
 tuihost = "tuihost.cli:main"
 tuihost-fetch-libghostty = "tuihost.fetch_libghostty:main"
+tuihost-build = "tuihost.build:main"
 
 [tool.setuptools.packages.find]
 include = ["tuihost*"]
