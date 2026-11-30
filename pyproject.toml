@@ -16,6 +16,7 @@ dev = ["pytest>=8"]
 
 [project.scripts]
 tuihost = "tuihost.cli:main"
+tuihost-fetch-libghostty = "tuihost.fetch_libghostty:main"
 
 [tool.setuptools.packages.find]
 include = ["tuihost*"]

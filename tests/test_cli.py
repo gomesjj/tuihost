@@ -82,7 +82,7 @@ class _FakeTerminal(Widget):
 
 
 @pytest.fixture
-def host(monkeypatch):
+def host(monkeypatch, tmp_path):
     import puikit.widgets.terminal_view as tv
     from puikit.backends.memory_backend import MemoryBackend
 
@@ -94,6 +94,8 @@ def host(monkeypatch):
     monkeypatch.setattr(tv, "available", lambda: None)
     monkeypatch.setattr(host_terminal, "HostTerminalView", _FakeTerminal)
     monkeypatch.setattr(app, "create_backend", lambda name, **kw: backend)
+    monkeypatch.setattr(app, "IS_MAC", True)
+    monkeypatch.setattr("tuihost.state.state_dir", lambda: str(tmp_path))
     _FakeTerminal.instances.clear()
     return backend
 
@@ -157,3 +159,93 @@ def test_size_report_callback_reports_encoder_cell_size():
     assert term._cb_size(None, None, C.pointer(size)) is True
     assert (size.columns, size.rows, size.cell_width, size.cell_height) == (132, 40, 10, 20)
     assert term._cb_size(None, None, None) is False
+
+
+@pytest.mark.parametrize("key,mods,mac,action", [
+    ("=", {"cmd"}, True, "bigger"), ("+", {"cmd", "shift"}, True, "bigger"),
+    ("-", {"cmd"}, True, "smaller"), ("0", {"cmd"}, True, "reset"),
+    ("q", {"cmd"}, True, "quit"), ("=", {"ctrl"}, True, None),
+    ("-", {"ctrl"}, False, "smaller"), ("q", {"ctrl"}, False, None),
+    ("=", set(), False, None), ("c", {"cmd"}, True, None),
+])
+def test_host_action(key, mods, mac, action):
+    from tuihost.app import host_action
+
+    assert host_action(_key(key, *mods), mac=mac) == action
+
+
+def test_window_title():
+    config = HostConfig(title="F5 Browser")
+    assert config.window_title("") == "F5 Browser"
+    assert config.window_title("F5 Browser") == "F5 Browser"
+    assert config.window_title("vim") == "F5 Browser — vim"
+    assert HostConfig(title="X", follow_title=False).window_title("vim") == "X"
+
+
+@pytest.mark.parametrize("args,name", [
+    (["--title", "F5 Browser"], "tuihost.f5-browser"),
+    (["--title", "F5 Browser", "--cols", "100"], None),
+    (["--no-remember"], None),
+])
+def test_frame_autosave_name(args, name):
+    assert parse_args(args)[1].frame_autosave_name == name
+
+
+def test_resolve_font_size(tmp_path):
+    from tuihost import state
+    from tuihost.app import resolve_font_size
+
+    d = str(tmp_path)
+    assert resolve_font_size(HostConfig(), d) is None
+    state.save("tui-host", d, font_size=16)
+    assert resolve_font_size(HostConfig(), d) == 16.0
+    assert resolve_font_size(HostConfig(font_size=12), d) == 12
+    assert resolve_font_size(HostConfig(remember_window=False), d) is None
+    state.save("tui-host", d, font_size=500)
+    assert resolve_font_size(HostConfig(), d) is None
+
+
+def test_state_survives_corrupt_file(tmp_path):
+    from tuihost import state
+
+    (tmp_path / "state.json").write_text("{not json")
+    assert state.load("a", str(tmp_path)) == {}
+    state.save("a", str(tmp_path), font_size=13)
+    state.save("b", str(tmp_path), font_size=15)
+    assert state.load("a", str(tmp_path)) == {"font_size": 13}
+
+
+def test_zoom_is_remembered(host, tmp_path):
+    from tuihost import state
+    from tuihost.app import run
+
+    host.feed_event(_key("=", "cmd"))
+    host.feed_event(_key("=", "cmd"))
+    host.feed_event(_key("-", "cmd"))
+    host.feed_event(_key("q", "cmd"))
+    run(HostConfig(title="Zoom"), "memory")
+    assert state.load("zoom", str(tmp_path)) == {"font_size": 15.0}
+
+
+def test_fetcher_installs_windows_dll_from_zip(tmp_path):
+    import io
+    import zipfile
+
+    from tuihost import fetch_libghostty as f
+
+    asset = "ghostty-vt-1.0.1-x86_64-windows-gnu.zip"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("ghostty-vt-1.0.1-x86_64-windows-gnu/bin/ghostty-vt.dll", b"DLL")
+    path = f.install(buf.getvalue(), "windows-x64", asset, str(tmp_path))
+    assert open(path, "rb").read() == b"DLL"
+    with pytest.raises(SystemExit, match="SHA-256 mismatch"):
+        f.verify(b"x", f.PINS["1.0.1"]["windows-x64"][1], asset)
+
+
+def test_fetcher_reads_puikit_version():
+    from tuihost import fetch_libghostty as f
+
+    import puikit._ghostty as g
+
+    assert f.declared_version(f.puikit_dir() + "/_ghostty.py") == g.LIBGHOSTTY_VERSION

@@ -32,12 +32,17 @@ def build_parser() -> argparse.ArgumentParser:
                    help="PuiKit backend: gui, tui, macos, windows, web, memory "
                         "(default: %(default)s)")
     p.add_argument("--title", default=DEFAULT_TITLE, help="window title (default: %(default)s)")
-    p.add_argument("--cols", type=int, default=DEFAULT_COLS,
-                   help="initial width in columns (default: %(default)s)")
-    p.add_argument("--rows", type=int, default=DEFAULT_ROWS,
-                   help="initial height in rows (default: %(default)s)")
+    p.add_argument("--cols", type=int, default=None,
+                   help=f"initial width in columns (default: {DEFAULT_COLS}; "
+                        "giving --cols or --rows skips the remembered window frame)")
+    p.add_argument("--rows", type=int, default=None,
+                   help=f"initial height in rows (default: {DEFAULT_ROWS})")
     p.add_argument("--font-size", type=float, default=None,
-                   help="font size in points (GUI/web only)")
+                   help="font size in points (GUI/web only; default: remembered, else 14)")
+    p.add_argument("--fixed-title", action="store_true",
+                   help="keep the window title; don't follow the program's title")
+    p.add_argument("--no-remember", action="store_true",
+                   help="don't restore or save window frame and font size")
     p.add_argument("--cwd", default=None, help="working directory for the command")
     p.add_argument("--env", type=_env_pair, action="append", default=[], metavar="NAME=VALUE",
                    help="extra environment variable for the command (repeatable)")
@@ -59,12 +64,15 @@ def parse_args(argv: list[str] | None = None) -> tuple[str, HostConfig]:
         config = HostConfig(
             argv=command,
             title=args.title,
-            cols=args.cols,
-            rows=args.rows,
+            cols=DEFAULT_COLS if args.cols is None else args.cols,
+            rows=DEFAULT_ROWS if args.rows is None else args.rows,
             font_size=args.font_size,
             cwd=args.cwd,
             env=dict(args.env),
             keep_open=args.keep_open,
+            follow_title=not args.fixed_title,
+            remember_window=not args.no_remember,
+            remember_frame=args.cols is None and args.rows is None,
         )
     except ValueError as exc:
         parser.error(str(exc))
@@ -79,4 +87,6 @@ def main(argv: list[str] | None = None) -> int:
         return run(config, backend)
     except RuntimeError as exc:
         print(f"tuihost: {exc}", file=sys.stderr)
+        if "libghostty" in str(exc):
+            print("tuihost: install it with: python -m tuihost.fetch_libghostty", file=sys.stderr)
         return 2
