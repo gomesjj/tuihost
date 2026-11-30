@@ -1,0 +1,131 @@
+import sys
+
+import pytest
+
+from tuihost import bundle
+
+
+@pytest.fixture
+def env(monkeypatch):
+    for name in (bundle.CHILD_ENV, bundle.DISABLE_ENV, bundle.BACKEND_ENV):
+        monkeypatch.delenv(name, raising=False)
+    return monkeypatch
+
+
+def _main(code=None, calls=None):
+    def main():
+        if calls is not None:
+            calls.append(1)
+        return code
+    return main
+
+
+def test_child_runs_main_and_drops_marker(env):
+    import os
+
+    env.setenv(bundle.CHILD_ENV, "1")
+    assert bundle.run(_main(3), title="T", exit=False) == 3
+    assert bundle.CHILD_ENV not in os.environ
+
+
+@pytest.mark.parametrize("setup", ["disable", "no-gui-platform"])
+def test_runs_main_directly_without_window(env, setup):
+    calls = []
+    if setup == "disable":
+        env.setenv(bundle.DISABLE_ENV, "1")
+    else:
+        env.setattr("tuihost.cli.default_backend", lambda: "tui")
+    assert bundle.run(_main(None, calls), title="T", exit=False) == 0
+    assert calls == [1]
+
+
+def test_host_relaunches_self_as_child(env):
+    seen = {}
+
+    def fake_run(config, backend):
+        seen.update(config=config, backend=backend)
+        return 5
+
+    env.setattr("tuihost.cli.default_backend", lambda: "gui")
+    env.setattr("tuihost.run", fake_run)
+    env.setattr(bundle, "self_command", lambda: ["/app/F5 Browser", "--x"])
+    calls = []
+    assert bundle.run(_main(0, calls), title="F5 Browser", cols=100, exit=False) == 5
+    config = seen["config"]
+    assert seen["backend"] == "gui" and calls == []
+    assert config.argv == ["/app/F5 Browser", "--x"]
+    assert config.env == {bundle.CHILD_ENV: "1"}
+    assert (config.title, config.cols) == ("F5 Browser", 100)
+
+
+def test_missing_terminal_without_tty_fails(env):
+    def fake_run(config, backend):
+        raise RuntimeError("embedded terminal unavailable: libghostty-vt not found")
+
+    env.setenv(bundle.BACKEND_ENV, "gui")
+    env.setattr("tuihost.run", fake_run)
+    env.setattr(sys, "stdin", None)
+    calls = []
+    assert bundle.run(_main(0, calls), title="T", exit=False) == 2
+    assert calls == []
+
+
+def test_self_command_from_source(env):
+    env.setattr(sys, "orig_argv", ["/usr/bin/python3", "-X", "dev", "gui.py", "--debug"])
+    env.setattr(sys, "argv", ["gui.py", "--debug"])
+    assert bundle.self_command() == ["/usr/bin/python3", "-X", "dev", "gui.py", "--debug"]
+    env.setattr(sys, "orig_argv", ["/usr/bin/python3", "-m", "f5_browser.gui"])
+    env.setattr(sys, "argv", ["/src/f5_browser/gui.py"])
+    assert bundle.self_command() == ["/usr/bin/python3", "-m", "f5_browser.gui"]
+
+
+def test_self_command_compiled(env):
+    from types import SimpleNamespace
+
+    exe = "/Applications/F5 Browser.app/Contents/MacOS/f5-browser"
+    env.setattr(bundle, "is_compiled", lambda: True)
+    env.setattr(sys, "executable", "/Applications/F5 Browser.app/Contents/MacOS/python")
+    env.setattr(sys, "argv", [exe, "--debug"])
+    assert bundle.self_command() == [exe, "--debug"]  # fallback: argv[0]
+    env.setitem(bundle.__dict__, "__compiled__",
+                SimpleNamespace(original_argv0=None, process_exe=exe + "-real"))
+    assert bundle.self_command() == [exe + "-real", "--debug"]
+
+
+def _build_args(*extra):
+    from tuihost.build import parse_args
+
+    return parse_args(["f5_browser/gui.py", "--name", "F5 Browser", "--package", "f5_browser",
+                       "--icon", "icon.file", "--version", "2.0.9-rc1", "--python", "py",
+                       *extra])
+
+
+def test_build_command_macos():
+    from tuihost.build import app_path, nuitka_command
+
+    args = _build_args("--", "--jobs=2")
+    cmd = nuitka_command(args, "macos", "/venv/puikit/_bin/libghostty-vt.dylib")
+    assert cmd[:4] == ["py", "-m", "nuitka", "--mode=app-dist"]
+    for opt in ("--output-filename=f5-browser", "--include-package-data=puikit",
+                "--include-package-data=f5_browser",
+                "--include-data-files=/venv/puikit/_bin/libghostty-vt.dylib"
+                "=puikit/_bin/libghostty-vt.dylib",
+                "--macos-app-name=F5 Browser", "--macos-app-mode=gui",
+                "--macos-signed-app-name=com.tuihost.f5-browser",
+                "--macos-app-version=2.0.9-rc1", "--macos-app-icon=icon.file"):
+        assert opt in cmd
+    assert cmd[-2:] == ["--jobs=2", "f5_browser/gui.py"]
+    assert not any(c.startswith("--windows") for c in cmd)
+    assert "--output-folder-name=F5 Browser" in cmd
+    assert app_path(args, "macos") == "dist/F5 Browser.app"
+
+
+def test_build_command_windows():
+    from tuihost.build import nuitka_command
+
+    cmd = nuitka_command(_build_args(), "windows-x64", r"C:\venv\puikit\_bin\ghostty-vt.dll")
+    for opt in ("--mode=standalone", "--windows-console-mode=hide", "--output-folder-name=f5-browser",
+                "--product-name=F5 Browser", "--product-version=2.0.9",
+                "--file-version=2.0.9", "--windows-icon-from-ico=icon.file"):
+        assert opt in cmd
+    assert not any(c.startswith("--macos") for c in cmd)

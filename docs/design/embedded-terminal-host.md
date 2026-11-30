@@ -82,9 +82,12 @@ tuihost/
   window.py                 ← native main-window retitle (macOS NSWindow / Win32 HWND)
   state.py                  ← per-app remembered settings (font size), JSON
   fetch_libghostty.py       ← install/download libghostty-vt (adapted from PuiKit, MIT)
+  bundle.py                 ← single-executable entry: host window ⇄ TUI child
+  build.py                  ← Nuitka wrapper: app bundle / standalone + libghostty-vt
   _terminal.py              ← HostTerminalView: TerminalView + size reports (workaround)
 tests/
   test_cli.py               ← CLI/config tests + lifecycle tests on MemoryBackend
+  test_bundle.py            ← bundle relaunch logic, Nuitka command construction
   manual/mouse_probe.py     ← prints raw mouse bytes (run inside the host)
 docs/design/
 ```
@@ -239,15 +242,91 @@ python3 -m venv .venv
 
 ## Packaging
 
-- Nuitka mode **app** (not standalone or onefile) for faster startup.
-  - macOS: `.app` bundle (`icon, `Info.plist`), signed and notarized.
-  - Windows: directory + installer (Inno Setup or MSIX), Authenticode-signed.
-- Launching the child from a frozen build — to be decided in the spike:
-  1. **Single executable, re-exec self** with a mode switch (e.g. `TUIHOST_CHILD=1`).
-  2. **Two executables**: GUI-subsystem host + console-subsystem TUI. Likely required on
-     Windows, since a GUI-subsystem process does not get a console under ConPTY.
-- New scripts `build_macos.sh` and `build_windows.ps1`; existing `build.sh` (RHEL, TUI-only)
-  is unchanged.
+**Model (decided): one app per tool.** Each TUI repo builds its own desktop app
+(`F5 Browser.app`, `f5-browser` installer, …) with tuihost, PuiKit and libghostty-vt
+bundled in. tuihost stays a separate package the TUI depends on (`gui` extra); users
+install one thing per tool, and each app has its own name, icon, Dock/Taskbar entry
+and remembered window settings.
+
+### Single executable: `tuihost.bundle`
+
+The compiled app is both the host window and the TUI it hosts:
+
+```python
+# f5_browser/gui.py — the script Nuitka compiles
+from f5_browser.__main__ import main
+from tuihost import bundle
+
+bundle.run(main, title="F5 Browser", cols=160, rows=48)
+```
+
+1. Launched normally: opens the host window and runs **itself** again inside the
+   embedded terminal with `TUIHOST_CHILD=1`.
+2. That child sees the marker, removes it from its environment (so programs the TUI
+   starts don't inherit it) and calls `main()`.
+3. `TUIHOST_DISABLE=1`, or a platform with no native GUI backend (Linux), calls `main()`
+   directly in the current terminal; `TUIHOST_BACKEND` overrides the backend (testing).
+   If libghostty-vt is missing it falls back to the current terminal when there is one,
+   else exits 2.
+
+Relaunch command: compiled, the binary itself — `__compiled__.original_argv0`
+(onefile) or `__compiled__.process_exe`, falling back to `sys.argv[0]`. **Not**
+`sys.executable`, which Nuitka points at a non-existent `python` beside the binary.
+From source, `sys.orig_argv` (interpreter, flags, script or `-m module`). Nuitka's
+fork-bomb guard only reacts to `-c`/`-m` arguments, which the relaunch never passes.
+Verified with a compiled build on Linux (binary relaunches itself and the child runs
+`main()`).
+
+### Build: `tuihost.build`
+
+```sh
+python -m tuihost.build f5_browser/gui.py --name "F5 Browser" --package f5_browser \
+    --version 2.0.9 [--icon f5.icns|f5.ico] [--bundle-id com.x.f5-browser] \
+    [--output-dir dist] [--windows-console-mode hide] [--dry-run] [-- <nuitka options>]
+```
+
+Requires `pip install "tuihost[build]"` (Nuitka, ordered-set, zstandard) and
+libghostty-vt in the installed PuiKit (`python -m tuihost.fetch_libghostty`).
+
+| | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| Nuitka mode | `--mode=app-dist` (app bundle) | `--mode=standalone` | `--mode=standalone` (test only) |
+| Output | `<dir>/<Name>.app` | `<dir>/<slug>.dist/<slug>.exe` | `<dir>/<slug>.dist/<slug>` |
+| Metadata | `--macos-app-name`, `--macos-app-mode=gui`, `--macos-signed-app-name` (bundle id), `--macos-app-version`, `--macos-app-icon` | `--product-name`, `--product-version`/`--file-version` (numeric prefix of `--version`), `--windows-icon-from-ico`, `--windows-console-mode` | — |
+
+Always: `--include-package-data=puikit` (Noto fonts) and each `--package`;
+`--include-data-files=<installed puikit/_bin/lib>=puikit/_bin/<lib>`, where PuiKit
+looks for it (`__file__`-relative, so standalone layouts work). If Nuitka drops the
+library (it may treat a `.dylib` as a DLL rather than data), the build copies it in and
+re-signs the bundle ad hoc. `--output-folder-name` names the `.app`/`.dist` (Nuitka
+would otherwise use the script name, e.g. `gui.dist`). `--assume-yes-for-downloads`
+lets Nuitka fetch its Windows toolchain unattended (pre-seed for the offline lab).
+
+### Per-TUI repo (f5-browser as the reference)
+
+- `f5_browser/gui.py` (above); falls back to `main()` if tuihost isn't installed.
+- `pyproject.toml`: `gui = ["tuihost @ git+https://github.com/gomesjj/tuihost.git"]`
+  extra; console script `f5-browser-gui`.
+- `build_macos.sh`: venv `.venv-macos`, installs `tuihost[build]` (`TUIHOST_SRC` = git URL
+  or local checkout) and the app, installs libghostty-vt (`GHOSTTY_ZIP` for offline),
+  runs `tuihost.build` with `PYTHONPATH` at the source tree → `dist-macos/F5 Browser.app`.
+- Windows: `build_windows.ps1` equivalent + Inno Setup script (to do).
+
+### Open: Windows console mode (spike on Windows)
+
+The one executable is also the TUI run under ConPTY, so it must be a **console**
+program: a GUI-subsystem child gets no console from the pseudoconsole and the TUI has
+no stdin/stdout. Default `--windows-console-mode=hide` (console subsystem; a console
+created by an Explorer launch is hidden, likely a brief flash). Test on Windows:
+1. `hide`: does the host start cleanly from Explorer, and does the TUI run in it?
+2. If the flash is unacceptable: the host could detach (`FreeConsole`) at startup, or
+   fall back to two executables (GUI host + console TUI) — two Nuitka builds.
+
+### Signing (to do)
+
+macOS: Developer ID signing + notarization of the `.app` (Nuitka's ad-hoc signature is
+enough for local testing; Gatekeeper blocks it elsewhere). Windows: Authenticode for
+the exe and installer.
 
 ---
 
@@ -298,8 +377,9 @@ developed here, copied over, then tested. Consequences:
 2. **Host package — done:** CLI, `HostConfig`, window, lifecycle, mouse fix, menu,
    shortcuts, font zoom, title following, remembered frame/font, libghostty fetcher;
    tests on `MemoryBackend`.
-3. **Packaging:** standalone builds, bundled libghostty-vt, single- vs two-exe decision,
-   signing.
+3. **Packaging — in progress:** one app per tool; `tuihost.bundle` (single executable)
+   and `tuihost.build` (Nuitka) done; f5-browser `build_macos.sh`. Next: macOS app test,
+   Windows console-mode spike + installer, signing.
 4. **Adoption:** f5-browser build targets and README section.
 5. **Hardening:** CI matrix (macOS arm64/x86_64, Windows x64) with a launch smoke test;
    pin PuiKit and libghostty-vt.
@@ -322,7 +402,7 @@ developed here, copied over, then tested. Consequences:
 ## Open questions
 
 - Target OS/architectures (macOS arm64 only? Windows ARM64?).
-- Is a two-executable layout acceptable on Windows?
+- Windows: does a single console-mode (`hide`) executable work, or are two needed?
+  (spike; see Packaging)
 - Are code-signing certificates available (Apple Developer ID, Authenticode)?
-- One host per app (branded), or a shared launcher for several tools
-  (f5-browser, f5-pool-members, apic-browser)?
+- ~~One host per app or a shared launcher?~~ Decided: one app per tool.
