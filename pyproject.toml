@@ -8,12 +8,13 @@ version = "0.1.0"
 description = "Package for running any TUI as a child process on a PTY"
 requires-python = ">=3.10"
 dependencies = [
-    "puikit>=1.33.0",
+    # HostTerminalView and window.py use PuiKit internals: pin the minor version.
+    "puikit>=1.36,<1.37",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
-build = ["nuitka>=2.5", "ordered-set", "zstandard"]
+build = ["nuitka>=4.4"]
 
 [project.scripts]
 tuihost = "tuihost.cli:main"

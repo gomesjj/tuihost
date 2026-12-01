@@ -145,3 +145,45 @@ def test_host_failure_keeps_traceback(env, capsys):
     assert bundle.run(_main(0), title="T", exit=False) == 2
     err = capsys.readouterr().err
     assert "host window failed" in err and "Traceback" in err and "arg[0] deleted" in err
+
+
+def test_build_excludes_unused_modules_and_data():
+    from tuihost.build import nuitka_command
+
+    mac = nuitka_command(_build_args(), "macos", "/x/libghostty-vt.dylib")
+    for opt in ("--nofollow-import-to=PIL", "--nofollow-import-to=puikit.backends.vt_backend",
+                "--nofollow-import-to=puikit.backends.windows_backend",
+                "--noinclude-data-files=puikit/fonts/*CJK*",
+                "--noinclude-data-files=puikit/backends/web/*",
+                "--macos-app-macos-min-version=15.0"):
+        assert opt in mac
+    assert "--nofollow-import-to=puikit.backends.macos_backend" not in mac
+    win = nuitka_command(_build_args(), "windows-x64", r"C:\x\ghostty-vt.dll")
+    assert "--nofollow-import-to=puikit.backends.macos_backend" in win
+    assert "--nofollow-import-to=puikit.backends.windows_backend" not in win
+    kept = nuitka_command(_build_args("--keep-cjk-fonts", "--macos-min", "14.0"), "macos", None)
+    assert "--noinclude-data-files=puikit/fonts/*CJK*" not in kept
+    assert "--macos-app-macos-min-version=14.0" in kept
+
+
+def test_parse_otool_min():
+    from tuihost.build import parse_otool_min
+
+    out = """
+/x (architecture x86_64):
+Load command 9
+      cmd LC_VERSION_MIN_MACOSX
+  cmdsize 16
+  version 10.13
+      sdk 14.0
+/x (architecture arm64):
+Load command 10
+      cmd LC_BUILD_VERSION
+  cmdsize 32
+ platform 1
+    minos 11.0
+      sdk 14.2
+"""
+    assert parse_otool_min(out) == "11.0"
+    assert parse_otool_min("      cmd LC_BUILD_VERSION\n    minos 26.0\n") == "26.0"
+    assert parse_otool_min("nothing") is None

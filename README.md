@@ -17,4 +17,37 @@ pip install -e ".[dev]"
 python -m tuihost.fetch_libghostty     # installs libghostty-vt into PuiKit's _bin/
 ```
 
+## Packaging a TUI as a desktop app
+
+In the TUI's repo, a GUI entry script (see f5-browser's `f5_browser/gui.py`):
+
+```python
+from tuihost import bundle
+from my_tui.__main__ import main
+
+bundle.run(main, title="My TUI")
+```
+
+Then build it (macOS → `dist/My TUI.app`; Windows → standalone folder):
+
+```sh
+pip install "tuihost[build]" -e .          # Nuitka + the app
+python -m tuihost.fetch_libghostty
+python -m tuihost.build my_tui/gui.py --name "My TUI" --package my_tui --version 1.0
+```
+
+Use a python.org Python on macOS: the build checks every binary against `--macos-min`
+(default 15.0), and a Homebrew Python targets the macOS it was built on.
+
+## Without internet access
+
+tuihost is not on PyPI. Either build a wheel (`pip wheel --no-deps -w dist .`), or a full
+wheelhouse on a machine with internet and the same OS/Python as the build machine:
+
+```sh
+python -m tuihost.wheelhouse ~/wheelhouse --app ~/repos/my-tui
+pip install --no-index --find-links ~/wheelhouse "tuihost[build]"
+python -m tuihost.fetch_libghostty --zip ~/wheelhouse/ghostty/ghostty-vt-*.zip
+```
+
 Details: [design doc](docs/design/embedded-terminal-host.md).
