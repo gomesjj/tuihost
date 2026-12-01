@@ -112,6 +112,8 @@ def test_build_command_macos():
                 "--include-package-data=f5_browser",
                 "--include-data-files=/venv/puikit/_bin/libghostty-vt.dylib"
                 "=puikit/_bin/libghostty-vt.dylib",
+                "--noinclude-custom-mode=objc:bytecode",
+                "--noinclude-custom-mode=PyObjCTools:bytecode",
                 "--macos-app-name=F5 Browser",
                 "--macos-signed-app-name=com.tuihost.f5-browser",
                 "--macos-app-version=2.0.9-rc1", "--macos-app-icon=icon.file"):

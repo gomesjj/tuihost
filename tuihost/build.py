@@ -29,6 +29,12 @@ from .fetch_libghostty import host_target, library_name, puikit_dir
 #: creates. To be confirmed on Windows (see the design doc).
 DEFAULT_WINDOWS_CONSOLE_MODE = "hide"
 
+#: Packages kept as bytecode instead of compiled. PyObjC's ``objc.super()``
+#: (zero-argument, e.g. in PyObjCTools.AppHelper, used by PuiKit's
+#: call_on_main_thread) finds ``self`` by inspecting the caller's frame, which
+#: compiled functions don't provide: "RuntimeError: super(): arg[0] deleted".
+MACOS_BYTECODE_PACKAGES = ("objc", "PyObjCTools")
+
 
 def slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "app"
@@ -85,6 +91,7 @@ def nuitka_command(args: argparse.Namespace, platform: str, ghostty_lib: str | N
         lib = os.path.basename(ghostty_lib)
         cmd.append(f"--include-data-files={ghostty_lib}=puikit/_bin/{lib}")
     if platform == "macos":
+        cmd += [f"--noinclude-custom-mode={pkg}:bytecode" for pkg in MACOS_BYTECODE_PACKAGES]
         cmd += [f"--macos-app-name={args.name}",
                 f"--macos-signed-app-name={args.bundle_id or 'com.tuihost.' + name_slug}",
                 f"--macos-app-version={args.version}"]

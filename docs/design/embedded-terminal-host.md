@@ -294,6 +294,13 @@ libghostty-vt in the installed PuiKit (`python -m tuihost.fetch_libghostty`).
 | Output | `<dir>/<Name>.app` | `<dir>/<slug>.dist/<slug>.exe` | `<dir>/<slug>.dist/<slug>` |
 | Metadata | `--macos-app-name`, `--macos-signed-app-name` (bundle id), `--macos-app-version`, `--macos-app-icon` | `--product-name`, `--product-version`/`--file-version` (numeric prefix of `--version`), `--windows-icon-from-ico`, `--windows-console-mode` | — |
 
+macOS also gets `--noinclude-custom-mode=objc:bytecode` and `PyObjCTools:bytecode`:
+PyObjC's zero-argument `objc.super()` (e.g. `PyObjCTools.AppHelper.callAfter`, which
+PuiKit's `call_on_main_thread` uses) finds `self` by inspecting the caller's frame, and
+Nuitka-compiled functions have none, so a compiled build fails at the first render with
+`RuntimeError: super(): arg[0] deleted` (seen on Python 3.13 and 3.15). Keeping these
+packages as bytecode restores normal frames.
+
 Always: `--include-package-data=puikit` (Noto fonts) and each `--package`;
 `--include-data-files=<installed puikit/_bin/lib>=puikit/_bin/<lib>`, where PuiKit
 looks for it (`__file__`-relative, so standalone layouts work). If Nuitka drops the

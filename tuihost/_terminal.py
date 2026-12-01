@@ -62,10 +62,8 @@ def install_size_reports(term: G.Terminal) -> None:
 
 class HostTerminalView(TerminalView):
     def _start_on(self, panel, theme, cols, rows) -> None:
-        # The child is already running when the base call returns, but its output
+        # The child is already running when super() returns, but its output
         # is fed to the terminal later on the UI thread, so no query is missed.
-        # Explicit base call: zero-argument super() fails in Nuitka builds on
-        # Python 3.15 ("super(): arg[0] deleted").
-        TerminalView._start_on(self, panel, theme, cols, rows)
+        super()._start_on(panel, theme, cols, rows)
         if self._term is not None:
             install_size_reports(self._term)
