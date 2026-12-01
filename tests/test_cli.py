@@ -62,10 +62,14 @@ class _FakeTerminal(Widget):
     focusable = True
     instances: list = []
 
-    def __init__(self, argv=None, *, on_exit=None, **kwargs):
+    def __init__(self, argv=None, *, on_exit=None, env=None, **kwargs):
         self.argv = argv
+        self.env = env
         self.on_exit = on_exit
         self.closed = False
+        self._proc = object()  # running
+        self._exited = False
+        self.child_in_foreground = None
         _FakeTerminal.instances.append(self)
 
     def draw(self, ctx):
@@ -73,7 +77,8 @@ class _FakeTerminal(Widget):
 
     def handle_event(self, event):
         if event.key and event.key.startswith("exit"):
-            self.on_exit(int(event.key[4:]))
+            self._exited = int(event.key[4:])
+            self.on_exit(self._exited)
             return True
         return False
 
@@ -162,6 +167,10 @@ def test_size_report_callback_reports_encoder_cell_size():
 
 
 @pytest.mark.parametrize("key,mods,mac,action", [
+    ("n", {"cmd"}, True, "new_window"), ("t", {"cmd"}, True, "new_shell"),
+    ("w", {"cmd"}, True, "close_window"), ("n", {"cmd", "shift"}, True, None),
+    ("n", {"ctrl", "shift"}, False, "new_window"), ("w", {"ctrl", "shift"}, False, "close_window"),
+    ("n", {"ctrl"}, False, None),
     ("=", {"cmd"}, True, "bigger"), ("+", {"cmd", "shift"}, True, "bigger"),
     ("-", {"cmd"}, True, "smaller"), ("0", {"cmd"}, True, "reset"),
     ("q", {"cmd"}, True, "quit"), ("=", {"ctrl"}, True, None),
@@ -249,3 +258,99 @@ def test_fetcher_reads_puikit_version():
     import puikit._ghostty as g
 
     assert f.declared_version(f.puikit_dir() + "/_ghostty.py") == g.LIBGHOSTTY_VERSION
+
+
+@pytest.fixture
+def multi(host, monkeypatch):
+    """Run HostApp on the memory backend; ``scenario(app)`` replaces the event loop."""
+    from tuihost.app import HostApp
+
+    confirms = []
+
+    def start(scenario, accept=True, **config):
+        app = HostApp(HostConfig(argv=["f5-browser"], env={"X": "1"}, **config), "memory")
+
+        def fake_confirm(session, message, button, then):
+            confirms.append((session, message))
+            if accept:
+                then()
+
+        monkeypatch.setattr(app, "_confirm", fake_confirm)
+        host.run_event_loop = lambda handler: scenario(app, handler)
+        app.run()
+        return app
+
+    start.confirms = confirms
+    start.backend = host
+    return start
+
+
+def test_new_app_and_shell_windows(multi):
+    seen = {}
+
+    def scenario(app, handler):
+        handler(_key("n", "cmd"))
+        handler(_key("t", "cmd"))
+        seen["sessions"] = [(s.kind, s.is_main) for s in app.sessions]
+
+    multi(scenario)
+    assert seen["sessions"] == [("app", True), ("app", False), ("shell", False)]
+    main, app2, shell = _FakeTerminal.instances
+    assert main.argv == app2.argv == ["f5-browser"] and app2.env["X"] == "1"
+    assert shell.argv is None and shell.env is None
+    assert len(multi.backend.windows) == 2
+
+
+def test_close_asks_while_running_and_main_is_reused(multi):
+    seen = {}
+
+    def scenario(app, handler):
+        handler(_key("n", "cmd"))
+        main = app.sessions[0]
+        app.request_close(main)           # running app: asks, then closes
+        seen["after_close"] = ([s.is_main for s in app.sessions],
+                               multi.backend.is_main_window_visible())
+        app.new_window("app")             # reuses the hidden main window
+        seen["reused"] = (app.sessions[-1].is_main, multi.backend.is_main_window_visible())
+
+    multi(scenario)
+    assert len(multi.confirms) == 1 and "still running" in multi.confirms[0][1]
+    assert seen["after_close"] == ([False], False)
+    assert seen["reused"] == (True, True)
+    assert len(multi.backend.windows) == 1
+
+
+def test_idle_shell_closes_without_asking(multi):
+    def scenario(app, handler):
+        shell = app.new_window("shell")
+        shell.term.child_in_foreground = True   # shell at its prompt
+        app.request_close(shell)
+        busy = app.new_window("shell")
+        busy.term.child_in_foreground = False   # running a command
+        app.request_close(busy)
+
+    multi(scenario)
+    assert len(multi.confirms) == 1 and "A program is still running" in multi.confirms[0][1]
+
+
+def test_quit_asks_once_for_all_running_sessions(multi):
+    def scenario(app, handler):
+        handler(_key("n", "cmd"))
+        handler(_key("q", "cmd"))
+
+    app = multi(scenario, accept=False)
+    assert len(multi.confirms) == 1 and "2 sessions" in multi.confirms[0][1]
+    assert not app._quitting
+
+
+def test_closing_last_window_quits(multi):
+    seen = {}
+
+    def scenario(app, handler):
+        handler(_key("n", "cmd"))
+        for session in list(app.sessions):
+            app.close_session(session)
+        seen["quit"] = multi.backend._quit_requested
+
+    multi(scenario, confirm_close=False)
+    assert seen["quit"] is True

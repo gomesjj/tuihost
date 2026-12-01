@@ -37,6 +37,10 @@ class HostConfig:
     remember_window: bool = True
     #: Restore/save the window frame (off when a size was given explicitly).
     remember_frame: bool = True
+    #: Offer "New Shell Window" (a login shell) next to "New Window".
+    shell_windows: bool = True
+    #: Ask before closing a window (or quitting) while its program runs.
+    confirm_close: bool = True
 
     def __post_init__(self) -> None:
         if self.cols < 20 or self.rows < 5:

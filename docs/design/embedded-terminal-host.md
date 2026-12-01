@@ -78,8 +78,9 @@ tuihost/
   __main__.py               ← `python -m tuihost`
   cli.py                    ← argparse → (backend, HostConfig)
   config.py                 ← HostConfig dataclass, defaults, exit policy
-  app.py                    ← backend, window layout, menu, shortcuts, zoom, event loop
-  window.py                 ← native main-window retitle (macOS NSWindow / Win32 HWND)
+  app.py                    ← HostApp: sessions (windows), menu, shortcuts, zoom,
+                              close/quit confirmation, event loop
+  window.py                 ← native window helpers: retitle, cascade, close guard
   state.py                  ← per-app remembered settings (font size), JSON
   fetch_libghostty.py       ← install/download libghostty-vt (adapted from PuiKit, MIT)
   bundle.py                 ← single-executable entry: host window ⇄ TUI child
@@ -115,6 +116,8 @@ Equivalent entry points: `python main.py …`, `python -m tuihost …`, `tuihost
 | `--font-size` | remembered, else 14 pt | Base monospace font size (GUI/web) |
 | `--fixed-title` | off | Don't follow the program's title |
 | `--no-remember` | off | Don't restore or save window frame and font size |
+| `--no-shell-window` | off | Don't offer *New Shell Window* |
+| `--no-confirm-close` | off | Close windows and quit without asking while programs run |
 | `--cwd` | current directory | Child working directory |
 | `--env` | — | Repeatable; merged over the inherited environment |
 | `--keep-open` | `on-error` | After the child exits: `close` always closes; `on-error` stays open on a non-zero exit or a signal; `always` stays open. When open, TerminalView shows the exit status and Enter restarts the child |
@@ -149,16 +152,17 @@ raise SystemExit(run(HostConfig(argv=["f5-browser"], title="F5 Browser"), backen
   none), and `TERM_PROGRAM=tuihost` / `TERM_PROGRAM_VERSION`.
 - Clipboard (PuiKit): Cmd+C/Cmd+V on macOS; Ctrl+Shift+C/V elsewhere; on Windows plain
   Ctrl+C copies a selection and Ctrl+V pastes. Right-click copies/pastes.
-- Quit: Cmd+Q (macOS), window close button, or the child exiting per `--keep-open`.
-  The child is always hung up when the host exits.
+- Quit: Cmd+Q / *File ▸ Exit*, closing the last window, or the last child exiting per
+  `--keep-open` (see *Multiple windows*). Every child is hung up when the host exits.
 - Redraws only on consumed events and resize (no repaint on every mouse move).
 - **Menu bar** (`panel.set_menu_bar`; native on macOS, in-window HMENU on Windows; none on
-  TUI): *Edit* Copy / Paste · *View* Bigger Text / Smaller Text / Actual Size ·
+  TUI): *File* New Window / New Shell Window / Close Window (/ Exit) · *Edit* Copy / Paste · *View* Bigger Text / Smaller Text / Actual Size ·
   *Help* About (message box: command, tuihost and PuiKit versions). macOS adds the
   application menu with Quit. Menu shortcuts are display hints only.
 - **Host shortcuts**, checked *before* the terminal sees the key (otherwise Ctrl+= would
   reach the program on Windows): Cmd (macOS) / Ctrl (Windows) + `=`/`+` bigger, `-`
-  smaller, `0` actual size; Cmd+Q quits on macOS. Everything else goes to the program.
+  smaller, `0` actual size; window shortcuts (see *Multiple windows*); Cmd+Q quits on
+  macOS. Everything else goes to the program.
 - **Font zoom**: `backend.set_base_font` at run time, 1 pt steps, 8–36 pt. The window keeps
   its pixel size, so the grid gains/loses cells and the program gets a resize.
 - **Title**: follows the program's OSC 0/2 title as `"<title> — <program title>"` (a
@@ -172,6 +176,62 @@ raise SystemExit(run(HostConfig(argv=["f5-browser"], title="F5 Browser"), backen
     NSUserDefaults on macOS, `HKCU` registry on Windows;
   - font size: `state.json` in `~/Library/Application Support/tuihost` (macOS),
     `%APPDATA%\tuihost` (Windows), `~/.config/tuihost` (elsewhere).
+
+### Multiple windows
+
+Testers open several sessions of a tool at once (one per F5 LTM / Cisco APIC), as
+they would by starting it several times in a terminal. tuihost does this in **one
+process with one Dock/Taskbar icon**: each window is a *session* — a PuiKit window, a
+`Panel` and a `HostTerminalView` running **its own child process**, so sessions are as
+independent as separate terminal runs. PuiKit provides the windows
+(`backend.create_window()` + `Panel(backend, window=handle)`, capability
+`multi_window`, macOS and Windows).
+
+| Action | macOS | Windows | Starts |
+| --- | --- | --- | --- |
+| *File ▸ New Window* | Cmd+N | Ctrl+Shift+N | another instance of the hosted program (same argv/env) |
+| *File ▸ New Shell Window* (only when hosting a program, and unless `--no-shell-window`) | Cmd+T | Ctrl+Shift+T | the user's login shell (in `~`, without the host's `--env`, so a bundle's `TUIHOST_CHILD` marker is not inherited) |
+| *File ▸ Close Window* | Cmd+W | Ctrl+Shift+W | — |
+| Quit | Cmd+Q, app menu, Dock | *File ▸ Exit* | — |
+
+Windows use Ctrl+**Shift**+letter so plain Ctrl+letter keeps reaching the program.
+
+**Behaviour**
+
+- New windows open at the front window's size, cascaded down-right from it.
+- Titles: `<title>` for program windows, `<title> — Shell` for shell windows, each
+  followed by its program's own title (`— …`).
+- **Confirm on close** (unless `--no-confirm-close`): closing a window asks while its
+  hosted program still runs, or while a shell runs a command (a shell idle at its
+  prompt closes at once; POSIX reports that via the pty's foreground process group,
+  Windows can't, so a Windows shell window always asks). Quitting asks **once** for all
+  running sessions ("2 sessions are still running").
+- A session whose program exits follows `--keep-open` for its own window.
+- The **main window** is session #1. Closing it while other windows are open hides it
+  (PuiKit would otherwise quit); the next *New Window* reuses it, so its remembered
+  frame still applies. Closing the **last** window quits.
+- Menu actions (Copy, Paste, Close Window, About) act on the front window (the active
+  one; else the last one typed or clicked in).
+- **Font zoom is app-wide**: PuiKit's secondary windows share the main window's base
+  font; each window keeps its pixel size and its grid re-flows.
+- Exit code: the first window's program's.
+
+**Close interception** (PuiKit closes secondary windows without asking, and treats the
+main window's close button as Quit), in `window.py`:
+
+- macOS: `TuiHostCloseGuard`, an `NSWindowDelegate` put in front of PuiKit's for each
+  window: `windowShouldClose:` hands the request to tuihost (which closes or hides the
+  window itself after asking) and the other delegate calls are forwarded to PuiKit's.
+  It uses the two-argument `objc.super` so it works compiled. Quit requests (menu,
+  Cmd+Q, Dock) come through `set_quit_handler`.
+- Windows: a secondary's `WM_CLOSE` calls `handle._on_user_close`, which tuihost
+  replaces per window; the main window's close button arrives as the quit request.
+  *Not yet verified on Windows*, nor whether the menu bar (an HMENU on the main window)
+  appears on secondary windows — the shortcuts work regardless.
+
+Not planned: tabs (PuiKit has none; native macOS tabbing is disabled by PuiKit), and
+per-window zoom. A general-purpose terminal emulator built on tuihost is a possible
+later, separate app.
 
 ### Upstream issues & workarounds
 
