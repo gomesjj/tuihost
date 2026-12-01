@@ -369,3 +369,33 @@ def test_shell_window_closes_on_any_exit(multi):
 
     multi(scenario)
     assert seen == {"shell_open": False, "main_open": True}
+
+
+def test_text_input_follows_key_window():
+    from tuihost.window import route_text_input_to_key_window
+
+    calls = []
+
+    class View:
+        def __init__(self, name):
+            self.name = name
+
+        def _sync_input_context(self):
+            calls.append(("sync", self.name))
+
+    class Backend:
+        _view = View("main")
+
+        def begin_text_input(self):
+            calls.append(("begin",))
+
+        def end_text_input(self):
+            calls.append(("end",))
+
+    be, key = Backend(), {"view": View("second")}
+    assert route_text_input_to_key_window(be, key_responder=lambda: key["view"])
+    be.begin_text_input()
+    be.end_text_input()
+    key["view"] = be._view            # main window has the keyboard: PuiKit already synced it
+    be.begin_text_input()
+    assert calls == [("begin",), ("sync", "second"), ("end",), ("sync", "second"), ("begin",)]

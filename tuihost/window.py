@@ -139,3 +139,45 @@ def release_close_guard(backend: Any, handle: Any) -> None:
         guard = _GUARDS.pop(id(window), None)
         if guard is not None:
             window.setDelegate_(guard.inner)
+
+
+def _key_responder() -> Any:
+    from AppKit import NSApp
+
+    key = NSApp.keyWindow()
+    return key.firstResponder() if key is not None else None
+
+
+def route_text_input_to_key_window(backend: Any,
+                                   key_responder: Callable[[], Any] | None = None) -> bool:
+    """Make PuiKit's text-input switch follow the window that has the keyboard.
+
+    PuiKit (1.36) keeps one app-wide text-input flag and, when a panel turns it
+    on, activates the *main* window's input context. With several windows each
+    panel does that on its first draw, so typing in the new window went to the
+    main window. After PuiKit's call, the key window's view re-syncs its own
+    context (activate or deactivate per the flag). macOS only; False elsewhere.
+    """
+    main_view = getattr(backend, "_view", None)
+    if _nswindow(backend, None) is None and key_responder is None:
+        return False
+    responder_of = key_responder or _key_responder
+    begin, end = backend.begin_text_input, backend.end_text_input
+
+    def resync() -> None:
+        responder = responder_of()
+        if responder is not None and responder is not main_view \
+                and hasattr(responder, "_sync_input_context"):
+            responder._sync_input_context()
+
+    def begin_text_input() -> None:
+        begin()
+        resync()
+
+    def end_text_input() -> None:
+        end()
+        resync()
+
+    backend.begin_text_input = begin_text_input
+    backend.end_text_input = end_text_input
+    return True
