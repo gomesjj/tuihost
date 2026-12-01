@@ -3,7 +3,7 @@
     python -m tuihost.build f5_browser/gui.py --name "F5 Browser" \\
         --package f5_browser --icon assets/f5-browser.icns --version 2.0.9
 
-macOS: ``<output>/<Name>.app`` (Nuitka ``--mode=app-dist``: a standalone app bundle).
+macOS: ``<output>/<Name>.app`` (Nuitka ``--mode=app``: an app bundle).
 Windows: ``<output>/<slug>.dist/<slug>.exe`` (standalone folder, for an installer).
 Linux: a standalone folder, for testing the build only (no GUI host there).
 
@@ -74,7 +74,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def nuitka_command(args: argparse.Namespace, platform: str, ghostty_lib: str | None) -> list[str]:
     name_slug = slug(args.name)
     cmd = [args.python, "-m", "nuitka",
-           "--mode=app-dist" if platform == "macos" else "--mode=standalone",
+           "--mode=app" if platform == "macos" else "--mode=standalone",
            "--assume-yes-for-downloads",
            f"--output-dir={args.output_dir}",
            f"--output-filename={name_slug}",
@@ -86,7 +86,6 @@ def nuitka_command(args: argparse.Namespace, platform: str, ghostty_lib: str | N
         cmd.append(f"--include-data-files={ghostty_lib}=puikit/_bin/{lib}")
     if platform == "macos":
         cmd += [f"--macos-app-name={args.name}",
-                "--macos-app-mode=gui",
                 f"--macos-signed-app-name={args.bundle_id or 'com.tuihost.' + name_slug}",
                 f"--macos-app-version={args.version}"]
         if args.icon:

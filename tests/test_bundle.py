@@ -105,12 +105,12 @@ def test_build_command_macos():
 
     args = _build_args("--", "--jobs=2")
     cmd = nuitka_command(args, "macos", "/venv/puikit/_bin/libghostty-vt.dylib")
-    assert cmd[:4] == ["py", "-m", "nuitka", "--mode=app-dist"]
+    assert cmd[:4] == ["py", "-m", "nuitka", "--mode=app"]
     for opt in ("--output-filename=f5-browser", "--include-package-data=puikit",
                 "--include-package-data=f5_browser",
                 "--include-data-files=/venv/puikit/_bin/libghostty-vt.dylib"
                 "=puikit/_bin/libghostty-vt.dylib",
-                "--macos-app-name=F5 Browser", "--macos-app-mode=gui",
+                "--macos-app-name=F5 Browser",
                 "--macos-signed-app-name=com.tuihost.f5-browser",
                 "--macos-app-version=2.0.9-rc1", "--macos-app-icon=icon.file"):
         assert opt in cmd
