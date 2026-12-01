@@ -10,6 +10,10 @@ python main.py --title "F5 Browser" -- f5-browser # a TUI
 python main.py --help                             # all options
 ```
 
+Several sessions in one app: *File ▸ New Window* (Cmd+N / Ctrl+Shift+N) starts another
+instance of the program, *New Shell Window* (Cmd+T / Ctrl+Shift+T) a shell. Closing a
+window or quitting asks while something still runs.
+
 Setup (macOS / Windows):
 
 ```sh

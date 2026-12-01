@@ -43,6 +43,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="keep the window title; don't follow the program's title")
     p.add_argument("--no-remember", action="store_true",
                    help="don't restore or save window frame and font size")
+    p.add_argument("--no-shell-window", action="store_true",
+                   help='don\'t offer "New Shell Window"')
+    p.add_argument("--no-confirm-close", action="store_true",
+                   help="close windows and quit without asking while programs run")
     p.add_argument("--cwd", default=None, help="working directory for the command")
     p.add_argument("--env", type=_env_pair, action="append", default=[], metavar="NAME=VALUE",
                    help="extra environment variable for the command (repeatable)")
@@ -73,6 +77,8 @@ def parse_args(argv: list[str] | None = None) -> tuple[str, HostConfig]:
             follow_title=not args.fixed_title,
             remember_window=not args.no_remember,
             remember_frame=args.cols is None and args.rows is None,
+            shell_windows=not args.no_shell_window,
+            confirm_close=not args.no_confirm_close,
         )
     except ValueError as exc:
         parser.error(str(exc))
