@@ -35,6 +35,34 @@ DEFAULT_WINDOWS_CONSOLE_MODE = "hide"
 #: compiled functions don't provide: "RuntimeError: super(): arg[0] deleted".
 MACOS_BYTECODE_PACKAGES = ("objc", "PyObjCTools")
 
+#: Default minimum macOS (Info.plist ``LSMinimumSystemVersion``; every binary
+#: in the bundle is checked against it after the build).
+DEFAULT_MACOS_MIN = "15.0"
+
+#: PuiKit modules a hosted app never uses: the terminal and web backends (the
+#: bundle hosts with the native GUI backend, or runs the TUI itself in a
+#: terminal) and Pillow, which only the terminal backends' inline images use.
+_PUIKIT_BACKENDS = "puikit.backends."
+NOFOLLOW_COMMON = (
+    *(_PUIKIT_BACKENDS + m for m in ("curses_backend", "vt_backend", "_vt", "_vt_input",
+                                     "_vt_posix", "_textgrid", "_terminal_graphics",
+                                     "web_backend", "_web_server")),
+)
+NOFOLLOW = {
+    "macos": (*NOFOLLOW_COMMON, "PIL", "numpy",
+              *(_PUIKIT_BACKENDS + m for m in ("windows_backend", "_win32_native",
+                                               "_win32_dragdrop", "_win32_ime",
+                                               "_win32_keys", "_win32_menu", "_d3d_shader"))),
+    "windows": (*NOFOLLOW_COMMON, "PIL", "objc", "PyObjCTools", "AppKit", "Foundation",
+                "Quartz",
+                *(_PUIKIT_BACKENDS + m for m in ("macos_backend", "_macos_menu",
+                                                 "_macos_image_loader", "_metal"))),
+}
+#: Data files left out: the web backend's client and the optional Noto CJK
+#: faces (2 x 16 MB; the OS's own CJK fallback is used instead).
+NOINCLUDE_DATA = ("puikit/backends/web/*",)
+CJK_FONTS = "puikit/fonts/*CJK*"
+
 
 def slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "app"
@@ -59,6 +87,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--output-dir", default="dist", help="default: %(default)s")
     p.add_argument("--windows-console-mode", default=DEFAULT_WINDOWS_CONSOLE_MODE,
                    choices=("force", "disable", "attach", "hide"))
+    p.add_argument("--macos-min", default=DEFAULT_MACOS_MIN,
+                   help="minimum macOS version (default: %(default)s)")
+    p.add_argument("--keep-cjk-fonts", action="store_true",
+                   help="bundle PuiKit's Noto CJK fonts (+32 MB)")
     p.add_argument("--python", default=sys.executable,
                    help="Python with Nuitka and the app installed (default: this one)")
     p.add_argument("--dry-run", action="store_true", help="print the Nuitka command only")
@@ -85,8 +117,15 @@ def nuitka_command(args: argparse.Namespace, platform: str, ghostty_lib: str | N
            f"--output-dir={args.output_dir}",
            f"--output-filename={name_slug}",
            f"--output-folder-name={args.name if platform == 'macos' else name_slug}",
-           "--include-package-data=puikit"]
+           "--include-package-data=puikit",
+           "--noinclude-pytest-mode=nofollow",
+           "--noinclude-setuptools-mode=nofollow",
+           f"--report={os.path.join(args.output_dir, 'compilation-report.xml')}"]
     cmd += [f"--include-package-data={pkg}" for pkg in args.package]
+    cmd += [f"--nofollow-import-to={m}" for m in NOFOLLOW.get(platform.split("-")[0], ())]
+    cmd += [f"--noinclude-data-files={pat}" for pat in NOINCLUDE_DATA]
+    if not args.keep_cjk_fonts:
+        cmd.append(f"--noinclude-data-files={CJK_FONTS}")
     if ghostty_lib:
         lib = os.path.basename(ghostty_lib)
         cmd.append(f"--include-data-files={ghostty_lib}=puikit/_bin/{lib}")
@@ -94,7 +133,8 @@ def nuitka_command(args: argparse.Namespace, platform: str, ghostty_lib: str | N
         cmd += [f"--noinclude-custom-mode={pkg}:bytecode" for pkg in MACOS_BYTECODE_PACKAGES]
         cmd += [f"--macos-app-name={args.name}",
                 f"--macos-signed-app-name={args.bundle_id or 'com.tuihost.' + name_slug}",
-                f"--macos-app-version={args.version}"]
+                f"--macos-app-version={args.version}",
+                f"--macos-app-macos-min-version={args.macos_min}"]
         if args.icon:
             cmd.append(f"--macos-app-icon={args.icon}")
     elif platform.startswith("windows"):
@@ -113,6 +153,75 @@ def app_path(args: argparse.Namespace, platform: str) -> str:
     if platform == "macos":
         return os.path.join(args.output_dir, f"{args.name}.app")
     return os.path.join(args.output_dir, f"{slug(args.name)}.dist")
+
+
+_MACHO_MAGICS = {bytes.fromhex(m) for m in
+                 ("feedface", "feedfacf", "cefaedfe", "cffaedfe", "cafebabe", "bebafeca")}
+
+
+def version_tuple(version: str) -> tuple[int, ...]:
+    return tuple(int(p) for p in re.findall(r"\d+", version)[:3])
+
+
+def parse_otool_min(output: str) -> str | None:
+    """Highest minimum macOS in ``otool -arch all -l`` output (LC_BUILD_VERSION
+    ``minos`` or the older LC_VERSION_MIN_MACOSX ``version``), or None."""
+    found, current = [], None
+    for line in output.splitlines():
+        words = line.split()
+        if len(words) < 2:
+            continue
+        if words[0] == "cmd":
+            current = words[1]
+        elif current == "LC_BUILD_VERSION" and words[0] == "minos":
+            found.append(words[1])
+        elif current == "LC_VERSION_MIN_MACOSX" and words[0] == "version":
+            found.append(words[1])
+    return max(found, key=version_tuple) if found else None
+
+
+def macho_files(root: str):
+    for dirpath, _dirs, files in os.walk(root):
+        for name in files:
+            path = os.path.join(dirpath, name)
+            if os.path.islink(path):
+                continue
+            try:
+                with open(path, "rb") as f:
+                    if f.read(4) in _MACHO_MAGICS:
+                        yield path
+            except OSError:
+                pass
+
+
+def check_macos_min(app: str, minimum: str) -> list[tuple[str, str]]:
+    """Binaries in ``app`` that need a newer macOS than ``minimum``."""
+    too_new = []
+    for path in macho_files(app):
+        out = subprocess.run(["otool", "-arch", "all", "-l", path],
+                             capture_output=True, text=True).stdout
+        need = parse_otool_min(out)
+        if need and version_tuple(need) > version_tuple(minimum):
+            too_new.append((os.path.relpath(path, app), need))
+    return too_new
+
+
+def python_macos_target(python: str) -> str | None:
+    """The macOS deployment target the interpreter was built for."""
+    out = subprocess.run([python, "-c", "import sysconfig; "
+                          "print(sysconfig.get_config_var('MACOSX_DEPLOYMENT_TARGET') or '')"],
+                         capture_output=True, text=True).stdout.strip()
+    return out or None
+
+
+def tree_size_mb(root: str) -> float:
+    total = 0
+    for dirpath, _dirs, files in os.walk(root):
+        for name in files:
+            path = os.path.join(dirpath, name)
+            if not os.path.islink(path):
+                total += os.path.getsize(path)
+    return total / 1e6
 
 
 def lib_dir_in_app(app: str, platform: str) -> str:
@@ -135,7 +244,14 @@ def main(argv: list[str] | None = None) -> int:
     probe = subprocess.run([args.python, "-c", "import nuitka"], capture_output=True)
     if probe.returncode != 0:
         raise SystemExit(f"Nuitka is not installed for {args.python}; "
-                         'run: pip install "tuihost[build]"  (or: pip install nuitka ordered-set zstandard)')
+                         'run: pip install "tuihost[build]"  (or: pip install nuitka)')
+    if platform == "macos":
+        target = python_macos_target(args.python)
+        if target and version_tuple(target) > version_tuple(args.macos_min):
+            raise SystemExit(
+                f"{args.python} was built for macOS {target}, newer than --macos-min "
+                f"{args.macos_min}; the app would not run there. Use a python.org "
+                "installer build (macOS 10.13+/11+), or raise --macos-min.")
 
     cmd = nuitka_command(args, platform, ghostty_lib)
     print(" ".join(f'"{c}"' if " " in c else c for c in cmd))
@@ -156,7 +272,14 @@ def main(argv: list[str] | None = None) -> int:
             print(f"copied {ghostty_lib} -> {target}")
             if platform == "macos":
                 subprocess.run(["codesign", "--force", "--deep", "--sign", "-", app], check=True)
-    print(f"built {app}")
+    if platform == "macos":
+        too_new = check_macos_min(app, args.macos_min)
+        if too_new:
+            for path, need in sorted(too_new):
+                print(f"  needs macOS {need}: {path}", file=sys.stderr)
+            raise SystemExit(f"{len(too_new)} binaries need a macOS newer than {args.macos_min}")
+        print(f"all binaries run on macOS {args.macos_min} or later")
+    print(f"built {app} ({tree_size_mb(app):.0f} MB)")
     return 0
 
 
