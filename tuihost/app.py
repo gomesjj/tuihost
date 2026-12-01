@@ -321,7 +321,9 @@ class HostApp:
             return
         if session is self.first:
             self.result = 1 if code is None else code
-        if self.config.should_close(code):
+        # A shell window closes whatever the shell's status (a bare ``exit``
+        # returns the last command's); --keep-open is for the hosted program.
+        if session.kind == "shell" or self.config.should_close(code):
             self.close_session(session)
 
     def _on_title(self, session: Session | None, title: str) -> None:

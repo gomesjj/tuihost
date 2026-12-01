@@ -206,7 +206,10 @@ Windows use Ctrl+**Shift**+letter so plain Ctrl+letter keeps reaching the progra
   prompt closes at once; POSIX reports that via the pty's foreground process group,
   Windows can't, so a Windows shell window always asks). Quitting asks **once** for all
   running sessions ("2 sessions are still running").
-- A session whose program exits follows `--keep-open` for its own window.
+- A program window whose program exits follows `--keep-open`. A **shell window always
+  closes** when its shell exits: a bare `exit` returns the last command's status, often
+  non-zero with prompt themes, which `on-error` would keep open (offering *Enter to
+  restart*) — not what `exit` means in a terminal.
 - The **main window** is session #1. Closing it while other windows are open hides it
   (PuiKit would otherwise quit); the next *New Window* reuses it, so its remembered
   frame still applies. Closing the **last** window quits.

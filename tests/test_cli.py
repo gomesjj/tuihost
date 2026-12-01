@@ -354,3 +354,18 @@ def test_closing_last_window_quits(multi):
 
     multi(scenario, confirm_close=False)
     assert seen["quit"] is True
+
+
+def test_shell_window_closes_on_any_exit(multi):
+    seen = {}
+
+    def scenario(app, handler):
+        shell = app.new_window("shell")
+        shell.term.handle_event(_key("exit1"))      # non-zero: still closes
+        seen["shell_open"] = shell in app.sessions
+        main = app.sessions[0]
+        main.term.handle_event(_key("exit1"))       # hosted program: kept open
+        seen["main_open"] = main in app.sessions
+
+    multi(scenario)
+    assert seen == {"shell_open": False, "main_open": True}
