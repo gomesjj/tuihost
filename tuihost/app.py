@@ -103,6 +103,10 @@ def about_text(config: HostConfig) -> str:
             f"tuihost {__version__} · PuiKit {puikit.__version__}")
 
 
+class TerminalUnavailable(RuntimeError):
+    """The embedded terminal cannot run here (libghostty-vt or a pty missing)."""
+
+
 def run(config: HostConfig, backend: str = "gui") -> int:
     """Open the host window and run until it closes. Returns the child's exit
     code (0 if it was still running, 1 if it was killed by a signal)."""
@@ -113,7 +117,7 @@ def run(config: HostConfig, backend: str = "gui") -> int:
 
     why = available()
     if why is not None:
-        raise RuntimeError(f"embedded terminal unavailable: {why}")
+        raise TerminalUnavailable(f"embedded terminal unavailable: {why}")
 
     config = dataclasses.replace(config, font_size=resolve_font_size(config))
     be = create_backend(backend, **backend_kwargs(backend, config))

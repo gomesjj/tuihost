@@ -80,12 +80,12 @@ def parse_args(argv: list[str] | None = None) -> tuple[str, HostConfig]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    from .app import run
+    from .app import TerminalUnavailable, run
 
     backend, config = parse_args(argv)
     try:
         return run(config, backend)
-    except RuntimeError as exc:
+    except TerminalUnavailable as exc:
         print(f"tuihost: {exc}", file=sys.stderr)
         if "libghostty" in str(exc):
             print("tuihost: install it with: python -m tuihost.fetch_libghostty", file=sys.stderr)

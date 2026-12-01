@@ -59,8 +59,10 @@ def test_host_relaunches_self_as_child(env):
 
 
 def test_missing_terminal_without_tty_fails(env):
+    from tuihost.app import TerminalUnavailable
+
     def fake_run(config, backend):
-        raise RuntimeError("embedded terminal unavailable: libghostty-vt not found")
+        raise TerminalUnavailable("embedded terminal unavailable: libghostty-vt not found")
 
     env.setenv(bundle.BACKEND_ENV, "gui")
     env.setattr("tuihost.run", fake_run)
@@ -129,3 +131,15 @@ def test_build_command_windows():
                 "--file-version=2.0.9", "--windows-icon-from-ico=icon.file"):
         assert opt in cmd
     assert not any(c.startswith("--macos") for c in cmd)
+
+
+def test_host_failure_keeps_traceback(env, capsys):
+    def fake_run(config, backend):
+        raise RuntimeError("super(): arg[0] deleted")
+
+    env.setenv(bundle.BACKEND_ENV, "gui")
+    env.setattr("tuihost.run", fake_run)
+    env.setattr(sys, "stdin", None)
+    assert bundle.run(_main(0), title="T", exit=False) == 2
+    err = capsys.readouterr().err
+    assert "host window failed" in err and "Traceback" in err and "arg[0] deleted" in err

@@ -106,15 +106,22 @@ def _run(main: Callable[[], Any], title: str, config: dict[str, Any]) -> int:
 
     from . import HostConfig
     from . import run as host_run
+    from .app import TerminalUnavailable
 
     host_config = HostConfig(argv=self_command(), title=title,
                              env={**config.pop("env", {}), CHILD_ENV: "1"}, **config)
     try:
         return host_run(host_config, backend)
-    except RuntimeError as exc:
+    except TerminalUnavailable as exc:
         print(f"tuihost: {exc}", file=sys.stderr)
-        if sys.stdin is not None and sys.stdin.isatty():
-            # Started from a terminal: still usable there.
-            print("tuihost: running in this terminal instead", file=sys.stderr)
-            return _main_result(main())
-        return 2
+    except Exception:
+        # A bug, not a missing terminal: keep the traceback.
+        import traceback
+
+        print("tuihost: the host window failed:", file=sys.stderr)
+        traceback.print_exc()
+    if sys.stdin is not None and sys.stdin.isatty():
+        # Started from a terminal: still usable there.
+        print("tuihost: running in this terminal instead", file=sys.stderr)
+        return _main_result(main())
+    return 2
