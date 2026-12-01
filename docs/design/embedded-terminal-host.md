@@ -290,9 +290,9 @@ libghostty-vt in the installed PuiKit (`python -m tuihost.fetch_libghostty`).
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
-| Nuitka mode | `--mode=app-dist` (app bundle) | `--mode=standalone` | `--mode=standalone` (test only) |
+| Nuitka mode | `--mode=app` (app bundle) | `--mode=standalone` | `--mode=standalone` (test only) |
 | Output | `<dir>/<Name>.app` | `<dir>/<slug>.dist/<slug>.exe` | `<dir>/<slug>.dist/<slug>` |
-| Metadata | `--macos-app-name`, `--macos-app-mode=gui`, `--macos-signed-app-name` (bundle id), `--macos-app-version`, `--macos-app-icon` | `--product-name`, `--product-version`/`--file-version` (numeric prefix of `--version`), `--windows-icon-from-ico`, `--windows-console-mode` | — |
+| Metadata | `--macos-app-name`, `--macos-signed-app-name` (bundle id), `--macos-app-version`, `--macos-app-icon` | `--product-name`, `--product-version`/`--file-version` (numeric prefix of `--version`), `--windows-icon-from-ico`, `--windows-console-mode` | — |
 
 Always: `--include-package-data=puikit` (Noto fonts) and each `--package`;
 `--include-data-files=<installed puikit/_bin/lib>=puikit/_bin/<lib>`, where PuiKit
