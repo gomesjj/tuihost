@@ -100,20 +100,9 @@ On the Mac, run pip install -e ".[dev]" again, because there's a new tuihost-fet
 
 ========= test build
 
- zsh $ ./build_macos.sh
-libghostty-vt 1.0.1 already in /Users/gj1606/repos/f5-browser/.venv-macos/lib/python3.15/site-packages/puikit/_bin/libghostty-vt.dylib
-/Users/gj1606/repos/f5-browser/.venv-macos/bin/python -m nuitka --mode=app-dist --assume-yes-for-downloads --output-dir=dist-macos --output-filename=f5-browser "--output-folder-name=F5 Browser" --include-package-data=puikit --include-package-data=f5_browser --include-data-files=/Users/gj1606/repos/f5-browser/.venv-macos/lib/python3.15/site-packages/puikit/_bin/libghostty-vt.dylib=puikit/_bin/libghostty-vt.dylib "--macos-app-name=F5 Browser" --macos-app-mode=gui --macos-signed-app-name=com.wpinfra.f5-browser --macos-app-version=2.0.9 f5_browser/gui.py
-/Users/gj1606/repos/f5-browser/.venv-macos/bin/python: No module named nuitka
-Traceback (most recent call last):
-  File "<frozen runpy>", line 201, in _run_module_as_main
-  File "<frozen runpy>", line 87, in _run_code
-  File "/Users/gj1606/repos/f5-browser/.venv-macos/lib/python3.15/site-packages/tuihost/build.py", line 153, in <module>
-    sys.exit(main())
-             ~~~~^^
-  File "/Users/gj1606/repos/f5-browser/.venv-macos/lib/python3.15/site-packages/tuihost/build.py", line 133, in main
-    subprocess.run(cmd, check=True)
-    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
-  File "/Library/Frameworks/Python.framework/Versions/3.15/lib/python3.15/subprocess.py", line 692, in run
-    raise CalledProcessError(retcode, process.args,
-                             output=stdout, stderr=stderr)
-subprocess.CalledProcessError: Command ['/Users/gj1606/repos/f5-browser/.venv-macos/bin/python', '-m', 'nuitka', '--mode=app-dist', '--assume-yes-for-downloads', '--output-dir=dist-macos', '--output-filename=f5-browser', '--output-folder-name=F5 Browser', '--include-package-data=puikit', '--include-package-data=f5_browser', '--include-data-files=/Users/gj1606/repos/f5-browser/.venv-macos/lib/python3.15/site-packages/puikit/_bin/libghostty-vt.dylib=puikit/_bin/libghostty-vt.dylib', '--macos-app-name=F5 Browser', '--macos-app-mode=gui', '--macos-signed-app-name=com.wpinfra.f5-browser', '--macos-app-version=2.0.9', 'f5_browser/gui.py'] returned non-zero exit status 1.
+Nuitka-Options:WARNING: For application bundles, you ought to specify an icon with '--macos-app-icon=...' otherwise a dock icon may not be present.
+Nuitka-Options:WARNING: Specify the value as 'none' value to disable this warning.
+
+
+tuihost: super(): arg[0] deleted
+tuihost: running in this terminal instead
