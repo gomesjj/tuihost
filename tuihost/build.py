@@ -126,6 +126,11 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print("note: Linux build is for testing only (no libghostty-vt, no GUI host)")
 
+    probe = subprocess.run([args.python, "-c", "import nuitka"], capture_output=True)
+    if probe.returncode != 0:
+        raise SystemExit(f"Nuitka is not installed for {args.python}; "
+                         'run: pip install "tuihost[build]"  (or: pip install nuitka ordered-set zstandard)')
+
     cmd = nuitka_command(args, platform, ghostty_lib)
     print(" ".join(f'"{c}"' if " " in c else c for c in cmd))
     if args.dry_run:
