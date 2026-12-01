@@ -11,88 +11,9 @@ Mouse probe
  zsh $ python tests/manual/mouse_probe.py
 TERM=xterm-256color TERM_PROGRAM=tuihost modes=1000,1002,1003,1006 - q quits
 
-right-click
-
-b'\x1b[<2;20;19M\x1b[<2;20;19m'
-
-left-click
-b'\x1b[<0;20;19M'
-b'\x1b[<0;20;19m'
-
-
-b'\x1b[<35;37;4M'
-b'\x1b[<35;37;4M'
-b'\x1b[<35;37;4M'
-b'\x1b[<35;37;4M'
-b'\x1b[<35;37;4M'
-b'\x1b[<35;37;4M'
-b'\x1b[<35;38;5M'
-b'\x1b[<35;38;5M'
-b'\x1b[<35;38;5M'
-b'\x1b[<35;38;5M'
-b'\x1b[<35;38;5M'
-b'\x1b[<35;38;5M'
-b'\x1b[<35;38;5M'
-b'\x1b[<35;38;5M'
-b'\x1b[<35;38;6M'
-b'\x1b[<35;38;6M'
-b'\x1b[<35;39;6M'
-b'\x1b[<35;39;6M'
-b'\x1b[<35;39;6M'
-b'\x1b[<35;39;6M'
-b'\x1b[<35;38;6M'
-b'\x1b[<35;38;6M'
-b'\x1b[<35;38;7M'
-b'\x1b[<35;38;7M'
-b'\x1b[<35;38;7M'
-b'\x1b[<35;38;7M'
-b'\x1b[<35;37;7M'
-b'\x1b[<35;37;7M'
-b'\x1b[<35;37;7M'
-b'\x1b[<35;37;7M'
-b'\x1b[<35;36;7M'
-
  zsh $ python tests/manual/mouse_probe.py --pixels
 TERM=xterm-256color TERM_PROGRAM=tuihost modes=1000,1002,1003,1006,1016 - q quits
 
-right-click
-b'\x1b[<2;942;424M\x1b[<2;942;424m'
-
-left-click
-b'\x1b[<0;942;424M'
-b'\x1b[<0;942;424m'
-
-b'\x1b[<35;347;432M'
-b'\x1b[<35;347;432M'
-b'\x1b[<35;346;431M'
-b'\x1b[<35;346;431M'
-b'\x1b[<35;346;431M'
-b'\x1b[<35;346;431M'
-b'\x1b[<35;342;431M'
-b'\x1b[<35;342;431M'
-b'\x1b[<35;322;431M'
-b'\x1b[<35;322;431M'
-b'\x1b[<35;319;431M'
-b'\x1b[<35;319;431M'
-b'\x1b[<35;318;431M'
-b'\x1b[<35;318;431M'
-b'\x1b[<35;319;431M'
-b'\x1b[<35;319;431M'
-b'\x1b[<35;320;431M'
-b'\x1b[<35;320;431M'
-b'\x1b[<35;325;431M'
-b'\x1b[<35;325;431M'
-b'\x1b[<35;383;433M'
-b'\x1b[<35;383;433M'
-b'\x1b[<35;473;439M'
-b'\x1b[<35;473;439M'
-b'\x1b[<35;660;455M'
-b'\x1b[<35;660;455M'
-b'\x1b[<35;757;466M'
-b'\x1b[<35;757;466M'
-b'\x1b[<35;769;469M'
-b'\x1b[<35;769;469M'
-b'\x1b[<35;769;469M'
 
 =================
 
@@ -100,9 +21,35 @@ On the Mac, run pip install -e ".[dev]" again, because there's a new tuihost-fet
 
 ========= test build
 
-Nuitka-Options:WARNING: For application bundles, you ought to specify an icon with '--macos-app-icon=...' otherwise a dock icon may not be present.
-Nuitka-Options:WARNING: Specify the value as 'none' value to disable this warning.
+📺 ~/repos/f5-browser [ main][📦 v2.0.9][🐍 v3.13.18(.venv)]
+ zsh $ dist-macos/F5\ Browser.app/Contents/MacOS/f5-browser 2>/tmp/f5err.txt
+zsh: terminated  dist-macos/F5\ Browser.app/Contents/MacOS/f5-browser 2> /tmp/f5err.txt
 
-
-tuihost: super(): arg[0] deleted
+📺 ~/repos/f5-browser [ main][📦 v2.0.9][🐍 v3.13.18(.venv)][⏱ 48s]
+ zsh $ grep -a "tuihost:" /tmp/f5err.txt
+tuihost: the host window failed:
 tuihost: running in this terminal instead
+
+📺 ~/repos/f5-browser [ main][📦 v2.0.9][🐍 v3.13.18(.venv)]
+ zsh $ head -c 2500 /tmp/f5err.txt| cat -v
+tuihost: the host window failed:
+Traceback (most recent call last):
+  File "/Users/gj1606/repos/f5-browser/dist-macos/F5 Browser.app/Contents/MacOS/tuihost/bundle.py", line 114, in _run
+  File "/Users/gj1606/repos/f5-browser/dist-macos/F5 Browser.app/Contents/MacOS/tuihost/__init__.py", line 11, in run
+  File "/Users/gj1606/repos/f5-browser/dist-macos/F5 Browser.app/Contents/MacOS/tuihost/app.py", line 190, in run
+  File "/Users/gj1606/repos/f5-browser/dist-macos/F5 Browser.app/Contents/MacOS/puikit/panel.py", line 2494, in render
+  File "/Users/gj1606/repos/f5-browser/dist-macos/F5 Browser.app/Contents/MacOS/puikit/panel.py", line 2537, in _render_impl
+  File "/Users/gj1606/repos/f5-browser/dist-macos/F5 Browser.app/Contents/MacOS/puikit/panel.py", line 2595, in _render_frame
+  File "/Users/gj1606/repos/f5-browser/dist-macos/F5 Browser.app/Contents/MacOS/puikit/panel.py", line 2694, in _draw_slot
+  File "/Users/gj1606/repos/f5-browser/dist-macos/F5 Browser.app/Contents/MacOS/puikit/widgets/terminal_view.py", line 422, in draw
+  File "/Users/gj1606/repos/f5-browser/dist-macos/F5 Browser.app/Contents/MacOS/puikit/widgets/terminal_view.py", line 187, in _start
+  File "/Users/gj1606/repos/f5-browser/dist-macos/F5 Browser.app/Contents/MacOS/tuihost/_terminal.py", line 69, in _start_on
+  File "/Users/gj1606/repos/f5-browser/dist-macos/F5 Browser.app/Contents/MacOS/puikit/widgets/terminal_view.py", line 202, in _start_on
+  File "/Users/gj1606/repos/f5-browser/dist-macos/F5 Browser.app/Contents/MacOS/puikit/panel.py", line 3137, in call_on_main_thread
+  File "/Users/gj1606/repos/f5-browser/dist-macos/F5 Browser.app/Contents/MacOS/puikit/backends/macos_backend.py", line 3304, in call_on_main_thread
+  File "/Users/gj1606/repos/f5-browser/dist-macos/F5 Browser.app/Contents/MacOS/PyObjCTools/AppHelper.py", line 113, in callAfter
+  File "/Users/gj1606/repos/f5-browser/dist-macos/F5 Browser.app/Contents/MacOS/PyObjCTools/AppHelper.py", line 56, in initWithPayload_
+RuntimeError: super(): arg[0] deleted
+tuihost: running in this terminal instead
+^[[?1049h^[[?1000h^[[?1003h^[[?1015h^[[?1006h^[[?25l^[[?1004h^[[>25u^[[?2026$p^[[?2048$p^[[?2004h^[[?7l^[[?1000h^[[?1003h^[[?1015h^[[?1006h^[]22;default^G^[]22;default^G^[[1;1H^[[48;2;26;26;46m                                                                                                                                                     ^[[0m
+^[[2;1H^[[48;2;26;26;46m
