@@ -317,6 +317,8 @@ packages as bytecode restores normal frames.
 | Noto CJK fonts (`puikit/fonts/*CJK*`; `--keep-cjk-fonts` keeps them) | Optional in PuiKit; the OS's CJK fallback is used | 32 MB |
 | pytest / setuptools (`--noinclude-{pytest,setuptools}-mode=nofollow`) | Not runtime dependencies | varies |
 
+Measured on `F5 Browser.app` (python.org Python 3.15, offline wheelhouse build): **176 MB → 121.2 MB**, all features working.
+
 Exclusions use `--nofollow-import-to` / `--noinclude-data-files`. A static scan confirms
 none of the excluded modules is imported at module level on the macOS path (PuiKit,
 `macos_backend`, `TerminalView`, `MessageBox`: 223 modules); they are only imported
