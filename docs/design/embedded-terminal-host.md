@@ -241,6 +241,7 @@ later, separate app.
 | Issue (PuiKit 1.36) | Effect | Workaround in tuihost | Upstream |
 | --- | --- | --- | --- |
 | libghostty-vt size callback (`GHOSTTY_TERMINAL_OPT_SIZE`) not set, so no XTWINOPS answers or mode 2048 in-band size report | Textual sees mode 2048 as supported, enables SGR-pixel mouse (1016), never gets the pixel/cell ratio and reads pixel coordinates as cells: **no mouse input works** | `tuihost/_terminal.py`: `HostTerminalView` registers the callback, reporting live cols/rows and PuiKit's mouse-encoder cell size (`_MCELL_W` × `_MCELL_H` = 10 × 20) so pixels and size share one scale | To report; remove the subclass once fixed |
+| macOS: text input (`begin_text_input`/`end_text_input`) is one app-wide flag that always (de)activates the **main** window's input context | With several windows, a new window's first draw activated the main window's context: typing in window 2 went to window 1, a third window got nothing, until switching windows | `window.route_text_input_to_key_window`: after PuiKit's call, the key window's first responder re-syncs its own context | To report |
 | macOS: every mouse move is delivered twice (window `acceptsMouseMovedEvents` + view tracking area) and same-cell moves aren't filtered | Redundant motion reports; harmless | None | To report |
 
 Diagnostics: `tests/manual/mouse_probe.py [--pixels]` enables mouse tracking (as Textual

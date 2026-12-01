@@ -416,6 +416,7 @@ class HostApp:
             "quit": self.request_quit,
         }
         with be:
+            window.route_text_input_to_key_window(be)
             self.main_panel = Panel(be)
             main = self.first = self.new_window("app")
             if IS_MAC:
