@@ -510,6 +510,7 @@ developed here, copied over, then tested. Consequences:
 | Own toolkit on libghostty-vt | Yes | Very high | Rejected: duplicates PuiKit |
 | Bundle/launch a third-party terminal | Yes | Low | Rejected: no Dock/Taskbar integration |
 | Migrate f5-browser to PuiKit | n/a | High | Rejected: full rewrite, different look and feel |
+| ghostty-textual + pyghostty | No (Textual only) | High | Rejected (re-evaluated after macOS release): no Windows support; a Textual widget with no native windows, menu or Dock, so the GUI layer would still have to be written |
 
 ---
 
