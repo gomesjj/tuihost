@@ -11,17 +11,27 @@ Linux: a standalone folder, for testing the build only (no GUI host there).
 libghostty-vt is taken from the installed ``puikit/_bin/`` (see
 ``python -m tuihost.fetch_libghostty``) and placed at ``puikit/_bin/`` inside
 the app, where PuiKit looks for it. Arguments after ``--`` go to Nuitka as is.
+
+Before Nuitka runs, the build venv is checked (:mod:`tuihost.deps`): a
+third-party distribution not from a package index (an editable PuiKit
+checkout, say), or at a version outside a requirement on it, stops the build;
+``TUIHOST_ALLOW_LOCAL=puikit`` lets a named one through for a development
+build. Then ``THIRD_PARTY_NOTICES.txt`` (:mod:`tuihost.notices`) is written
+from the app's dependency closure and bundled; a component without license
+text stops the build (``--notices-allow-missing`` to leave it out).
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
 
+from . import deps, notices
 from .fetch_libghostty import host_target, library_name, puikit_dir
 
 #: Windows console mode: the one executable is also the TUI run under ConPTY,
@@ -91,6 +101,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="minimum macOS version (default: %(default)s)")
     p.add_argument("--keep-cjk-fonts", action="store_true",
                    help="bundle PuiKit's Noto CJK fonts (+32 MB)")
+    p.add_argument("--no-notices", action="store_true",
+                   help=f"don't generate and bundle {notices.FILENAME}")
+    p.add_argument("--notices-allow-missing", action="store_true",
+                   help="leave out, with a warning, components without license text")
     p.add_argument("--python", default=sys.executable,
                    help="Python with Nuitka and the app installed (default: this one)")
     p.add_argument("--dry-run", action="store_true", help="print the Nuitka command only")
@@ -109,7 +123,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-def nuitka_command(args: argparse.Namespace, platform: str, ghostty_lib: str | None) -> list[str]:
+def nuitka_command(args: argparse.Namespace, platform: str, ghostty_lib: str | None,
+                   notices_file: str | None = None) -> list[str]:
     name_slug = slug(args.name)
     cmd = [args.python, "-m", "nuitka",
            "--mode=app" if platform == "macos" else "--mode=standalone",
@@ -129,6 +144,8 @@ def nuitka_command(args: argparse.Namespace, platform: str, ghostty_lib: str | N
     if ghostty_lib:
         lib = os.path.basename(ghostty_lib)
         cmd.append(f"--include-data-files={ghostty_lib}=puikit/_bin/{lib}")
+    if notices_file:
+        cmd.append(f"--include-data-files={notices_file}={notices.FILENAME}")
     if platform == "macos":
         cmd += [f"--noinclude-custom-mode={pkg}:bytecode" for pkg in MACOS_BYTECODE_PACKAGES]
         cmd += [f"--macos-app-name={args.name}",
@@ -146,6 +163,82 @@ def nuitka_command(args: argparse.Namespace, platform: str, ghostty_lib: str | N
         if args.icon:
             cmd.append(f"--windows-icon-from-ico={args.icon}")
     return [*cmd, *args.nuitka_args, args.entry]
+
+
+def excluded_imports(platform: str) -> list[str]:
+    """Top-level modules the build leaves out (their distributions aren't shipped)."""
+    return [m for m in NOFOLLOW.get(platform.split("-")[0], ()) if "." not in m]
+
+
+def dependency_report(args: argparse.Namespace, platform: str) -> dict:
+    """:func:`tuihost.deps.report`, run by the build interpreter.
+
+    deps.py is stdlib-only and run as source (``-c``), so the build venv's
+    own metadata is read, whichever tuihost runs this.
+    """
+    with open(deps.__file__, encoding="utf-8") as f:
+        source = f.read()
+    argv = [f"--package={pkg}" for pkg in args.package]
+    argv += [f"--exclude-import={m}" for m in excluded_imports(platform)]
+    out = subprocess.run([args.python, "-c", source, *argv],
+                         capture_output=True, text=True)
+    if out.returncode != 0:
+        raise SystemExit(f"could not read the build venv's dependencies:\n{out.stderr}")
+    return json.loads(out.stdout)
+
+
+def check_dependencies(report: dict) -> None:
+    for warning in report["warnings"]:
+        print(f"warning: {warning}", file=sys.stderr)
+    if report["excluded"]:
+        print(f"not bundled (excluded from the build): {', '.join(report['excluded'])}")
+    if report["problems"]:
+        for problem in report["problems"]:
+            print(f"  {problem}", file=sys.stderr)
+        raise SystemExit("the build venv can't be bundled as it is (see above)")
+
+
+def notices_extras(args: argparse.Namespace, report: dict,
+                   ghostty_lib: str | None) -> list[tuple[str, str]]:
+    """Licenses of what isn't a Python distribution: the interpreter Nuitka
+    embeds, libghostty-vt and PuiKit's fonts. A missing file is reported."""
+    extras = [(f"Python {report['python_version']} interpreter and standard library "
+               "(Python Software Foundation License)",
+               report["python_license"] or "<Python LICENSE.txt not found>")]
+    if ghostty_lib:
+        extras.append(("libghostty-vt (Ghostty, MIT License)", str(notices.GHOSTTY_LICENSE)))
+    if report["puikit_dir"]:
+        fonts = os.path.join(report["puikit_dir"], "fonts")
+        names = os.listdir(fonts) if os.path.isdir(fonts) else []
+        cjk = [n for n in names if "CJK" in n and n.endswith((".ttf", ".otf"))]
+        # A PuiKit checkout has fonts only once scripts/fetch_fonts.py ran.
+        if any(n not in cjk and n.endswith((".ttf", ".otf")) for n in names):
+            extras.append(("Noto Sans and Noto Sans Mono fonts (SIL Open Font License 1.1)",
+                           os.path.join(fonts, "OFL.txt")))
+        if args.keep_cjk_fonts and cjk:
+            extras.append(("Noto Sans CJK fonts (SIL Open Font License 1.1)",
+                           os.path.join(fonts, "OFL-CJK.txt")))
+    return extras
+
+
+def write_app_notices(args: argparse.Namespace, report: dict, ghostty_lib: str | None) -> str:
+    path = os.path.join(args.output_dir, notices.FILENAME)
+    third = report["third_party"]
+    try:
+        components, missing = notices.write_notices(
+            path, args.name, [d["dist_info"] for d in third if d["dist_info"]],
+            notices_extras(args, report, ghostty_lib),
+            {d["dist_info"]: d["source_dir"] for d in third if d["source_dir"]},
+            allow_missing=args.notices_allow_missing)
+    except notices.NoticesError as e:
+        for m in e.missing:
+            print(f"  no license text: {m}", file=sys.stderr)
+        raise SystemExit(f"{notices.FILENAME} would be incomplete (see above); fix the "
+                         "packaging, or pass --notices-allow-missing to leave them out")
+    for m in missing:
+        print(f"warning: no license text, left out of {notices.FILENAME}: {m}", file=sys.stderr)
+    print(f"wrote {path} ({len(components)} components)")
+    return path
 
 
 def app_path(args: argparse.Namespace, platform: str) -> str:
@@ -253,7 +346,14 @@ def main(argv: list[str] | None = None) -> int:
                 f"{args.macos_min}; the app would not run there. Use a python.org "
                 "installer build (macOS 10.13+/11+), or raise --macos-min.")
 
-    cmd = nuitka_command(args, platform, ghostty_lib)
+    if not args.package and not args.no_notices:
+        raise SystemExit("give the app's --package, so its dependencies are known "
+                         "(or --no-notices)")
+    report = dependency_report(args, platform)
+    check_dependencies(report)
+    notices_file = None if args.no_notices else write_app_notices(args, report, ghostty_lib)
+
+    cmd = nuitka_command(args, platform, ghostty_lib, notices_file)
     print(" ".join(f'"{c}"' if " " in c else c for c in cmd))
     if args.dry_run:
         return 0

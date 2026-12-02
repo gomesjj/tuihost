@@ -20,9 +20,13 @@ build = ["nuitka>=4.4"]
 tuihost = "tuihost.cli:main"
 tuihost-fetch-libghostty = "tuihost.fetch_libghostty:main"
 tuihost-build = "tuihost.build:main"
+tuihost-notices = "tuihost.notices:main"
 
 [tool.setuptools.packages.find]
 include = ["tuihost*"]
+
+[tool.setuptools.package-data]
+tuihost = ["licenses/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

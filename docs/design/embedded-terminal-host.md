@@ -85,12 +85,18 @@ tuihost/
   fetch_libghostty.py       ← install/download libghostty-vt (adapted from PuiKit, MIT)
   bundle.py                 ← single-executable entry: host window ⇄ TUI child
   build.py                  ← Nuitka wrapper: app bundle / standalone + libghostty-vt,
-                              exclusions, minimum-macOS check
+                              exclusions, minimum-macOS check, dependency check, notices
+  deps.py                   ← build venv's runtime closure + provenance/version checks
+                              (stdlib only; adapted from XeFM, MIT)
+  notices.py                ← THIRD_PARTY_NOTICES.txt generator (adapted from XeFM, MIT)
+  licenses/                 ← license texts not shipped by a dist-info (Ghostty's)
   wheelhouse.py             ← offline wheelhouse: wheels + libghostty-vt zips
   _terminal.py              ← HostTerminalView: TerminalView + size reports (workaround)
 tests/
   test_cli.py               ← CLI/config tests + lifecycle tests on MemoryBackend
   test_bundle.py            ← bundle relaunch logic, Nuitka command construction
+  test_deps.py              ← closure, markers, exclusions, provenance/version checks
+  test_notices.py           ← license text sources, strict mode, rendering
   manual/mouse_probe.py     ← prints raw mouse bytes (run inside the host)
 docs/design/
 ```
@@ -350,7 +356,8 @@ the TUI and all macOS integration working.
 python -m tuihost.build f5_browser/gui.py --name "F5 Browser" --package f5_browser \
     --version 2.0.9 [--icon f5.icns|f5.ico] [--bundle-id com.x.f5-browser] \
     [--macos-min 15.0] [--keep-cjk-fonts] [--output-dir dist] \
-    [--windows-console-mode hide] [--dry-run] [-- <nuitka options>]
+    [--windows-console-mode hide] [--no-notices] [--notices-allow-missing] \
+    [--dry-run] [-- <nuitka options>]
 ```
 
 Requires `pip install "tuihost[build]"` (Nuitka only: `ordered-set` is optional and
@@ -414,6 +421,47 @@ re-signs the bundle ad hoc. `--output-folder-name` names the `.app`/`.dist` (Nui
 would otherwise use the script name, e.g. `gui.dist`). `--assume-yes-for-downloads`
 lets Nuitka fetch its Windows toolchain unattended (pre-seed for the offline lab).
 
+#### Dependency check and third-party notices
+
+Before Nuitka runs (also with `--dry-run`), `tuihost.deps` is run by the build
+interpreter (`--python`) and resolves, from the installed metadata, the runtime closure
+of the app's distributions (`--package` mapped to its distribution, e.g. `f5_browser` →
+`f5-browser`) and tuihost: environment markers evaluated for this machine, extras-only
+dependencies left out, and distributions whose every top-level module is excluded from
+the build (`NOFOLLOW`: Pillow and numpy on macOS, PyObjC on Windows) left out too. The
+app and tuihost are first-party: built from source, so they can be editable or local.
+
+**The build stops** when the venv would ship something no one released or the wrong
+version:
+
+- a third-party distribution installed editable, from a local path or VCS URL (PEP 610
+  `direct_url.json`), e.g. a PuiKit checkout with uncommitted edits.
+  `TUIHOST_ALLOW_LOCAL=puikit` (comma-separated names) lets it through, with a warning,
+  for a development build;
+- an installed version outside a requirement on it, e.g. puikit 1.37 under tuihost's
+  `puikit>=1.36,<1.37` (an allowed editable install is not version-checked: its metadata
+  keeps the version from `pip install -e` time);
+- `--package` not installed in the venv (its dependencies would be unknown), or a
+  required distribution missing.
+
+Then `<output-dir>/THIRD_PARTY_NOTICES.txt` is written by `tuihost.notices` and bundled
+(`--include-data-files`: `Contents/MacOS/` on macOS, next to the exe elsewhere). It
+lists every third-party distribution of the closure with its license text, plus the
+Python interpreter Nuitka embeds (its `LICENSE.txt`), libghostty-vt (Ghostty's MIT
+license, in `tuihost/licenses/`: the release zips don't carry it) and PuiKit's Noto
+fonts (`OFL.txt`; `OFL-CJK.txt` with `--keep-cjk-fonts`), when bundled. Text comes
+from `License-File`/`licenses/` in the dist-info, else a license-looking file there,
+else an editable install's checkout, else a same-family sibling (the PyObjC
+frameworks), else the standard MIT/ISC/BSD text a distribution declares. **A component
+still without text stops the build**; `--notices-allow-missing` leaves it out with a
+warning, `--no-notices` skips the file. The notices list the closure, a superset of what
+Nuitka actually compiles in (a dependency nothing imports is listed but not bundled).
+
+Both come from XeFM's bundle tooling (`tools/collect_dependencies.py`,
+`tools/generate_third_party_notices.py`, MIT). XeFM's other job there, copying the
+closure's files into the bundle, is not needed: Nuitka follows imports and compiles in
+only what is reached, which is already finer than whole distributions.
+
 ### Per-TUI repo (f5-browser as the reference)
 
 - `f5_browser/gui.py` (above); falls back to `main()` if tuihost isn't installed.
@@ -424,6 +472,9 @@ lets Nuitka fetch its Windows toolchain unattended (pre-seed for the offline lab
   from the wheelhouse, `GHOSTTY_ZIP` or a download; `MACOS_MIN` (default 15.0), `PYTHON`;
   runs `tuihost.build` with `PYTHONPATH` at the source tree → `dist-macos/F5 Browser.app`.
 - Windows: `build_windows.ps1` equivalent + Inno Setup script (to do).
+- Nothing per-app for the dependency check and notices: they come with tuihost. The
+  build venv must have the app installed (`pip install -e .`, as `build_macos.sh` does)
+  and PuiKit from an index or wheelhouse.
 
 ### Open: Windows console mode (spike on Windows)
 

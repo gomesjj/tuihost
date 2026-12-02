@@ -122,6 +122,8 @@ def test_build_command_macos():
     assert not any(c.startswith("--windows") for c in cmd)
     assert "--output-folder-name=F5 Browser" in cmd
     assert app_path(args, "macos") == "dist/F5 Browser.app"
+    with_notices = nuitka_command(args, "macos", None, "dist/THIRD_PARTY_NOTICES.txt")
+    assert "--include-data-files=dist/THIRD_PARTY_NOTICES.txt=THIRD_PARTY_NOTICES.txt" in with_notices
 
 
 def test_build_command_windows():

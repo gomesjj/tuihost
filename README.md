@@ -43,6 +43,12 @@ python -m tuihost.build my_tui/gui.py --name "My TUI" --package my_tui --version
 Use a python.org Python on macOS: the build checks every binary against `--macos-min`
 (default 15.0), and a Homebrew Python targets the macOS it was built on.
 
+Every app ships a `THIRD_PARTY_NOTICES.txt` with the license of everything it bundles;
+a component without license text stops the build (`--notices-allow-missing`,
+`--no-notices`). The build also stops if a dependency in the venv is not from a package
+index (e.g. an editable PuiKit checkout) or outside a requirement on it; for a
+development build, `TUIHOST_ALLOW_LOCAL=puikit` lets a named one through.
+
 ## Without internet access
 
 tuihost is not on PyPI. Either build a wheel (`pip wheel --no-deps -w dist .`), or a full
