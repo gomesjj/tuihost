@@ -41,7 +41,9 @@ python -m tuihost.build my_tui/gui.py --name "My TUI" --package my_tui --version
 ```
 
 Use a python.org Python on macOS: the build checks every binary against `--macos-min`
-(default 15.0), and a Homebrew Python targets the macOS it was built on.
+(default 15.0), and a Homebrew Python targets the macOS it was built on. It also fails
+if a binary in the app loads a library from outside it (e.g. from `/opt/homebrew`), which
+would break the app on other Macs (`--no-bundle-check` to build anyway).
 
 Every app ships a `THIRD_PARTY_NOTICES.txt` with the license of everything it bundles;
 a component without license text stops the build (`--notices-allow-missing`,
