@@ -189,3 +189,52 @@ Load command 10
     assert parse_otool_min(out) == "11.0"
     assert parse_otool_min("      cmd LC_BUILD_VERSION\n    minos 26.0\n") == "26.0"
     assert parse_otool_min("nothing") is None
+
+
+def _otool(*commands):
+    """``otool -l``-style listing: (cmd, key, value) load commands."""
+    return "\n".join(f"Load command {i}\n          cmd {cmd}\n      cmdsize 56\n"
+                     f"         {key} {value} (offset 24)"
+                     for i, (cmd, key, value) in enumerate(commands))
+
+
+def test_parse_load_commands():
+    from tuihost.build import parse_load_commands
+
+    out = _otool(("LC_ID_DYLIB", "name", "/build/dir/libself.dylib"),
+                 ("LC_LOAD_DYLIB", "name", "@rpath/lib a.dylib"),
+                 ("LC_LOAD_WEAK_DYLIB", "name", "/opt/x/libweak.dylib"),
+                 ("LC_RPATH", "path", "@loader_path/../lib"),
+                 ("LC_RPATH", "path", "@loader_path/../lib"))
+    assert parse_load_commands(out) == ({"@rpath/lib a.dylib": False,
+                                         "/opt/x/libweak.dylib": True},
+                                        ["@loader_path/../lib"])
+
+
+def test_check_self_contained(tmp_path):
+    from tuihost.build import check_self_contained
+
+    app = tmp_path / "F5 Browser.app"
+    macos = app / "Contents" / "MacOS"
+    (macos / "lib").mkdir(parents=True)
+    exe, lib = macos / "f5-browser", macos / "lib" / "libfoo.dylib"
+    exe.write_bytes(b"")
+    lib.write_bytes(b"")
+    external = tmp_path / "opt" / "libssl.dylib"
+    external.parent.mkdir()
+    external.write_bytes(b"")
+    listings = {
+        str(exe): _otool(("LC_LOAD_DYLIB", "name", "@rpath/libfoo.dylib"),
+                         ("LC_LOAD_DYLIB", "name", "@executable_path/lib/libfoo.dylib"),
+                         ("LC_LOAD_DYLIB", "name", "/usr/lib/libSystem.B.dylib"),
+                         ("LC_LOAD_DYLIB", "name", str(external)),
+                         ("LC_LOAD_WEAK_DYLIB", "name", "@rpath/liboptional.dylib"),
+                         ("LC_RPATH", "path", "/opt/homebrew/lib"),
+                         ("LC_RPATH", "path", "@loader_path/lib")),
+        str(lib): _otool(("LC_ID_DYLIB", "name", "/build/libfoo.dylib"),
+                         ("LC_LOAD_DYLIB", "name", "@loader_path/libgone.dylib")),
+    }
+    assert check_self_contained(str(app), listings) == [
+        ("Contents/MacOS/f5-browser", str(external), str(external)),
+        ("Contents/MacOS/lib/libfoo.dylib", "@loader_path/libgone.dylib", None),
+    ]

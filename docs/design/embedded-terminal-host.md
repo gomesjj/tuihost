@@ -85,7 +85,8 @@ tuihost/
   fetch_libghostty.py       ← install/download libghostty-vt (adapted from PuiKit, MIT)
   bundle.py                 ← single-executable entry: host window ⇄ TUI child
   build.py                  ← Nuitka wrapper: app bundle / standalone + libghostty-vt,
-                              exclusions, minimum-macOS check, dependency check, notices
+                              exclusions, minimum-macOS and self-contained checks,
+                              dependency check, notices
   deps.py                   ← build venv's runtime closure + provenance/version checks
                               (stdlib only; adapted from XeFM, MIT)
   notices.py                ← THIRD_PARTY_NOTICES.txt generator (adapted from XeFM, MIT)
@@ -357,6 +358,7 @@ python -m tuihost.build f5_browser/gui.py --name "F5 Browser" --package f5_brows
     --version 2.0.9 [--icon f5.icns|f5.ico] [--bundle-id com.x.f5-browser] \
     [--macos-min 15.0] [--keep-cjk-fonts] [--output-dir dist] \
     [--windows-console-mode hide] [--no-notices] [--notices-allow-missing] \
+    [--no-bundle-check] \
     [--dry-run] [-- <nuitka options>]
 ```
 
@@ -410,6 +412,21 @@ cryptography, libghostty-vt at 13.0, …) carries its own minimum. So the build:
 2. after the build, reads the minimum of every Mach-O file in the bundle
    (`otool -arch all -l`: `LC_BUILD_VERSION minos` / `LC_VERSION_MIN_MACOSX`) and fails,
    listing them, if any needs a newer macOS.
+
+#### Self-contained check (macOS)
+
+The same `otool -l` listing is then checked for libraries loaded from outside the app:
+a `.so`/`.dylib` from a wheel or the interpreter that still names
+`/Library/Frameworks/Python.framework`, `/opt/homebrew` or `/usr/local` works on the
+build Mac and fails, or loads different code, on a tester's. Each `LC_LOAD_DYLIB`,
+`LC_LOAD_WEAK_DYLIB` and `LC_REEXPORT_DYLIB` is resolved as dyld would (`@rpath` through
+the binary's `LC_RPATH`s, `@loader_path`, `@executable_path` = `Contents/MacOS`).
+macOS's own `/usr/lib/` and `/System/` are fine, and so is a weak dependency that isn't
+there. Anything resolving outside the app, or nowhere, is listed and **stops the build**
+(`--no-bundle-check` to build anyway). Not reported: a library's own install name
+(`LC_ID_DYLIB`, which `otool -L` lists first) and a stale `LC_RPATH` nothing resolves
+through. The idea comes from XeFM's `tools/check_bundle_self_contained.py` (MIT); found
+real build-machine references on the first manual run.
 
 #### Always included
 

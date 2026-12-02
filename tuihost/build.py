@@ -105,6 +105,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help=f"don't generate and bundle {notices.FILENAME}")
     p.add_argument("--notices-allow-missing", action="store_true",
                    help="leave out, with a warning, components without license text")
+    p.add_argument("--no-bundle-check", action="store_true",
+                   help="macOS: don't fail when a binary loads a library from outside the app")
     p.add_argument("--python", default=sys.executable,
                    help="Python with Nuitka and the app installed (default: this one)")
     p.add_argument("--dry-run", action="store_true", help="print the Nuitka command only")
@@ -287,16 +289,98 @@ def macho_files(root: str):
                 pass
 
 
-def check_macos_min(app: str, minimum: str) -> list[tuple[str, str]]:
+def otool_listings(app: str) -> dict[str, str]:
+    """``otool -arch all -l`` output of every Mach-O file in ``app``."""
+    return {path: subprocess.run(["otool", "-arch", "all", "-l", path],
+                                 capture_output=True, text=True).stdout
+            for path in macho_files(app)}
+
+
+def check_macos_min(app: str, minimum: str,
+                    listings: dict[str, str] | None = None) -> list[tuple[str, str]]:
     """Binaries in ``app`` that need a newer macOS than ``minimum``."""
     too_new = []
-    for path in macho_files(app):
-        out = subprocess.run(["otool", "-arch", "all", "-l", path],
-                             capture_output=True, text=True).stdout
+    for path, out in (otool_listings(app) if listings is None else listings).items():
         need = parse_otool_min(out)
         if need and version_tuple(need) > version_tuple(minimum):
             too_new.append((os.path.relpath(path, app), need))
     return too_new
+
+
+#: Libraries macOS itself provides (many only in the dyld shared cache).
+SYSTEM_LIB_PREFIXES = ("/usr/lib/", "/System/")
+_DEPENDENCY_COMMANDS = {"LC_LOAD_DYLIB", "LC_LOAD_WEAK_DYLIB", "LC_REEXPORT_DYLIB"}
+
+
+def _load_command_value(line: str) -> str:
+    """``name /a b/libx.dylib (offset 24)`` -> ``/a b/libx.dylib`` (paths may hold spaces)."""
+    value = line.split(None, 1)[1] if " " in line else ""
+    return re.sub(r"\s+\(offset \d+\)$", "", value)
+
+
+def parse_load_commands(output: str) -> tuple[dict[str, bool], list[str]]:
+    """``({dependency: weak}, rpaths)`` from ``otool -l`` output, all slices.
+
+    Only load commands are dependencies: a library's own LC_ID_DYLIB (first in
+    ``otool -L``) is not, nor ``otool -L``'s per-slice header lines.
+    """
+    dependencies: dict[str, bool] = {}
+    rpaths: list[str] = []
+    command = None
+    for line in output.splitlines():
+        line = line.strip()
+        if line.startswith("cmd "):
+            command = line.split()[1]
+        elif line.startswith("name ") and command in _DEPENDENCY_COMMANDS:
+            dep = _load_command_value(line)
+            weak = command == "LC_LOAD_WEAK_DYLIB"
+            dependencies[dep] = dependencies.get(dep, True) and weak
+        elif line.startswith("path ") and command == "LC_RPATH":
+            rpath = _load_command_value(line)
+            if rpath not in rpaths:
+                rpaths.append(rpath)
+    return dependencies, rpaths
+
+
+def dyld_candidates(dependency: str, loader: str, rpaths: list[str], exe_dir: str) -> list[str]:
+    """Where dyld looks for ``dependency`` of ``loader``, in order."""
+    def expand(path: str) -> str | None:
+        for token, base in (("@loader_path", os.path.dirname(loader)),
+                            ("@executable_path", exe_dir)):
+            if path == token or path.startswith(token + "/"):
+                return os.path.normpath(base + path[len(token):])
+        return None if path.startswith("@") else path
+
+    if dependency.startswith("@rpath/"):
+        rest = dependency[len("@rpath/"):]
+        return [os.path.join(base, rest) for base in map(expand, rpaths) if base]
+    found = expand(dependency)
+    return [found] if found else []
+
+
+def check_self_contained(app: str, listings: dict[str, str]) -> list[tuple[str, str, str | None]]:
+    """``(binary, dependency, resolved path or None)`` for every dependency
+    that resolves outside ``app`` (e.g. a Homebrew or python.org framework
+    library on the build machine) or nowhere: the app would load code from
+    the build machine, or not start, on another Mac. A missing weak
+    dependency is fine; an rpath that points outside alone is not reported.
+    """
+    root = os.path.realpath(app)
+    exe_dir = os.path.join(root, "Contents", "MacOS")
+    problems = []
+    for path, out in sorted(listings.items()):
+        dependencies, rpaths = parse_load_commands(out)
+        loader = os.path.realpath(path)
+        for dep, weak in sorted(dependencies.items()):
+            if dep.startswith(SYSTEM_LIB_PREFIXES):
+                continue
+            target = next((os.path.realpath(c) for c in dyld_candidates(dep, loader, rpaths, exe_dir)
+                           if os.path.exists(c)), None)
+            if target is None and weak:
+                continue
+            if target is None or not target.startswith(root + os.sep):
+                problems.append((os.path.relpath(loader, root), dep, target))
+    return problems
 
 
 def python_macos_target(python: str) -> str | None:
@@ -373,12 +457,23 @@ def main(argv: list[str] | None = None) -> int:
             if platform == "macos":
                 subprocess.run(["codesign", "--force", "--deep", "--sign", "-", app], check=True)
     if platform == "macos":
-        too_new = check_macos_min(app, args.macos_min)
+        listings = otool_listings(app)
+        too_new = check_macos_min(app, args.macos_min, listings)
         if too_new:
             for path, need in sorted(too_new):
                 print(f"  needs macOS {need}: {path}", file=sys.stderr)
             raise SystemExit(f"{len(too_new)} binaries need a macOS newer than {args.macos_min}")
         print(f"all binaries run on macOS {args.macos_min} or later")
+        outside = check_self_contained(app, listings)
+        for binary, dep, target in outside:
+            where = f"-> {target}" if target else "-> not found"
+            print(f"  {binary}: {dep} {where}", file=sys.stderr)
+        if outside and not args.no_bundle_check:
+            raise SystemExit(f"{len(outside)} dependencies resolve outside the app or nowhere: "
+                             "it would load code from this Mac, or not start, elsewhere "
+                             "(--no-bundle-check to build anyway)")
+        if not outside:
+            print(f"all {len(listings)} binaries load only libraries in the app or in macOS")
     print(f"built {app} ({tree_size_mb(app):.0f} MB)")
     return 0
 
