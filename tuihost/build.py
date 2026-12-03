@@ -469,9 +469,12 @@ def main(argv: list[str] | None = None) -> int:
             where = f"-> {target}" if target else "-> not found"
             print(f"  {binary}: {dep} {where}", file=sys.stderr)
         if outside and not args.no_bundle_check:
-            raise SystemExit(f"{len(outside)} dependencies resolve outside the app or nowhere: "
-                             "it would load code from this Mac, or not start, elsewhere "
-                             "(--no-bundle-check to build anyway)")
+            raise SystemExit(
+                f"{len(outside)} dependencies resolve outside the app or nowhere: it would "
+                "load code from this Mac, or not start, elsewhere. Usually a package pip "
+                "compiled here (no wheel for this Python) linked to e.g. Homebrew's OpenSSL: "
+                "reinstall it from a wheel (pip install --force-reinstall --only-binary=:all: "
+                "<name>). --no-bundle-check builds anyway.")
         if not outside:
             print(f"all {len(listings)} binaries load only libraries in the app or in macOS")
     print(f"built {app} ({tree_size_mb(app):.0f} MB)")

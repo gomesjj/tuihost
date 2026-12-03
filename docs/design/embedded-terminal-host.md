@@ -428,6 +428,15 @@ there. Anything resolving outside the app, or nowhere, is listed and **stops the
 through. The idea comes from XeFM's `tools/check_bundle_self_contained.py` (MIT); found
 real build-machine references on the first manual run.
 
+The usual cause is a dependency pip **compiled on the build Mac** because no wheel of
+the chosen release matched the interpreter: cryptography's Rust build (`openssl-sys`)
+then finds Homebrew's OpenSSL by itself, without any environment variable, even under a
+python.org Python. Seen with cryptography (`_rust.abi3t-darwin.so` linking
+`/opt/homebrew/opt/openssl@3`); `pip install --force-reinstall --only-binary=:all:
+cryptography` fixed it (the official wheels link OpenSSL statically). `tuihost.wheelhouse`
+and f5-browser's `build_macos.sh` pass `--prefer-binary`, so pip takes the newest release
+*with* a wheel rather than compiling a newer sdist.
+
 #### Always included
 
 `--include-package-data=puikit` (Noto fonts) and each `--package`;
