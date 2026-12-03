@@ -5,8 +5,18 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "tuihost"
 version = "0.1.0"
-description = "Package for running any TUI as a child process on a PTY"
+description = "TuiHost - package for running any TUI as a child process on a PTY"
+readme = "README.md"
+license = "MIT"
+authors = [ {"devtty"} ]
 requires-python = ">=3.10"
+classifiers = [
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Software Development :: User Interfaces",
+    "Topic :: Terminals",
+]
 dependencies = [
     # HostTerminalView and window.py use PuiKit internals: pin the minor version.
     "puikit>=1.36,<1.37",
