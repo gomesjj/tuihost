@@ -4,12 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tuihost"
-version = "0.1.0"
 description = "TuiHost - package for running any TUI as a child process on a PTY"
-readme = "README.md"
 license = "MIT"
-authors = [ {"devtty"} ]
+authors = [ { name = "devttyp0" } ]
 requires-python = ">=3.10"
+dynamic = [ "version", "readme" ]
 classifiers = [
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",
@@ -37,6 +36,10 @@ include = ["tuihost*"]
 
 [tool.setuptools.package-data]
 tuihost = ["licenses/*.txt"]
+
+[tool.setuptools.dynamic]
+version = { attr = "tuihost.__version__" }
+readme = { file = ["README.md"], content-type = "text/markdown" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
