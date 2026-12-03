@@ -35,7 +35,10 @@ def tuihost_source() -> str | None:
 
 def pip_wheel_command(out: str, tuihost_src: str, apps: list[str],
                       python: str = sys.executable) -> list[str]:
-    return [python, "-m", "pip", "wheel", "--wheel-dir", out,
+    # --prefer-binary: an older release's wheel over compiling a newer sdist,
+    # which on a Mac links whatever it finds there (Homebrew OpenSSL for
+    # cryptography) and the app then won't run on another Mac.
+    return [python, "-m", "pip", "wheel", "--prefer-binary", "--wheel-dir", out,
             f"{tuihost_src}[build]", *apps, "pip", "setuptools", "wheel"]
 
 
