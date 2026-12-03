@@ -23,13 +23,23 @@ python -m tuihost.fetch_libghostty     # installs libghostty-vt into PuiKit's _b
 
 ## Packaging a TUI as a desktop app
 
-In the TUI's repo, a GUI entry script (see f5-browser's `f5_browser/gui.py`):
+In the TUI's repo, add a GUI entry script:
 
 ```python
-from tuihost import bundle
 from my_tui.__main__ import main
 
-bundle.run(main, title="My TUI")
+
+def gui_main() -> None:
+    try:
+        from tuihost import bundle
+    except ImportError:
+        main()
+        return
+    bundle.run(main, title="My TUI", cols=120, rows=48)
+
+
+if __name__ == "__main__":
+    gui_main()
 ```
 
 Then build it (macOS → `dist/My TUI.app`; Windows → standalone folder):
