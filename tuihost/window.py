@@ -42,10 +42,6 @@ def set_title(backend: Any, handle: Any, title: str) -> bool:
     return False
 
 
-def set_main_title(backend: Any, title: str) -> bool:
-    return set_title(backend, None, title)
-
-
 def cascade(backend: Any, front: Any, new: Any, step: float = 24.0) -> None:
     """Place the new secondary window ``new`` down and right of ``front`` (a
     handle, or None for the main window), like a document app's new window."""

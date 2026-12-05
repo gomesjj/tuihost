@@ -26,7 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="tuihost",
         description="Run a TUI (or a shell) in a native window with an embedded terminal.",
         epilog="Use -- before the command when it has options of its own, "
-               "e.g. tuihost --title 'F5 Browser' -- f5-browser --debug",
+               "e.g. tuihost --title 'My TUI' -- my-tui --debug",
     )
     p.add_argument("--backend", default=default_backend(),
                    help="PuiKit backend: gui, tui, macos, windows, web, memory "

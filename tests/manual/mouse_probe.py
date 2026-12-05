@@ -1,7 +1,7 @@
 """Mouse probe: run inside tuihost to see which mouse bytes reach a program.
 
-    python main.py -- python3 tests/manual/mouse_probe.py            # SGR cells (1006)
-    python main.py -- python3 tests/manual/mouse_probe.py --pixels   # SGR pixels (1016)
+    python -m tuihost -- python3 tests/manual/mouse_probe.py            # SGR cells (1006)
+    python -m tuihost -- python3 tests/manual/mouse_probe.py --pixels   # SGR pixels (1016)
 
 Enables click/drag/all-motion tracking like Textual does, then prints each read
 from stdin. Click, drag, scroll and move the mouse; press q to quit.

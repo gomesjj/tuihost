@@ -1,6 +1,6 @@
 """Third-party notices for a built app: ``THIRD_PARTY_NOTICES.txt``.
 
-    python -m tuihost.notices --title "F5 Browser" --output NOTICES.txt \\
+    python -m tuihost.notices --title "My TUI" --output NOTICES.txt \\
         --dist-info <site-packages>/puikit-1.36.0.dist-info ... \\
         --extra "Noto Sans fonts (SIL Open Font License 1.1)=<puikit>/fonts/OFL.txt"
 

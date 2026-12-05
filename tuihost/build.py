@@ -1,7 +1,7 @@
 """Build a hosted TUI into a desktop app with Nuitka.
 
-    python -m tuihost.build f5_browser/gui.py --name "F5 Browser" \\
-        --package f5_browser --icon assets/f5-browser.icns --version 2.0.9
+    python -m tuihost.build my_tui/gui.py --name "My TUI" \\
+        --package my_tui --icon assets/my-tui.icns --version 2.0.9
 
 macOS: ``<output>/<Name>.app`` (Nuitka ``--mode=app``: an app bundle).
 Windows: ``<output>/<slug>.dist/<slug>.exe`` (standalone folder, for an installer).
@@ -18,7 +18,12 @@ checkout, say), or at a version outside a requirement on it, stops the build;
 ``TUIHOST_ALLOW_LOCAL=puikit`` lets a named one through for a development
 build. Then ``THIRD_PARTY_NOTICES.txt`` (:mod:`tuihost.notices`) is written
 from the app's dependency closure and bundled; a component without license
-text stops the build (``--notices-allow-missing`` to leave it out).
+text (``--notices-allow-missing`` to leave it out).
+
+Signing (:mod:`tuihost.signing`): macOS apps are signed ad hoc by default; with
+``--macos-sign-identity`` (Developer ID) every binary is signed with the
+hardened runtime, and ``--macos-notarize`` notarizes and staples. Windows apps
+are unsigned unless a certificate is given (``--windows-sign-pfx`` ...).
 """
 
 from __future__ import annotations
@@ -31,7 +36,7 @@ import shutil
 import subprocess
 import sys
 
-from . import deps, notices
+from . import deps, notices, signing
 from .fetch_libghostty import host_target, library_name, puikit_dir
 
 #: Windows console mode: the one executable is also the TUI run under ConPTY,
@@ -88,7 +93,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m tuihost.build",
                                 description=__doc__.split("\n\n")[0])
     p.add_argument("entry", help="GUI entry script (calls tuihost.bundle.run)")
-    p.add_argument("--name", required=True, help='app name, e.g. "F5 Browser"')
+    p.add_argument("--name", required=True, help='app name, e.g. "My TUI"')
     p.add_argument("--package", action="append", default=[],
                    help="package whose data files to include (repeatable)")
     p.add_argument("--icon", help="app icon (.icns on macOS, .ico on Windows)")
@@ -107,6 +112,38 @@ def build_parser() -> argparse.ArgumentParser:
                    help="leave out, with a warning, components without license text")
     p.add_argument("--no-bundle-check", action="store_true",
                    help="macOS: don't fail when a binary loads a library from outside the app")
+    mac = p.add_argument_group("macOS signing",
+                               "default: ad-hoc signature (runs on this Mac only)")
+    mac.add_argument("--macos-sign-identity", metavar="IDENTITY",
+                     help='"Developer ID Application: Name (TEAMID)" or its hash; signs every '
+                          f"binary with the hardened runtime (env {signing.ENV_MACOS_IDENTITY})")
+    mac.add_argument("--macos-entitlements", metavar="PLIST",
+                     help="entitlements for the app (default: allow-unsigned-executable-memory, "
+                          "disable-library-validation)")
+    mac.add_argument("--macos-notarize", action="store_true",
+                     help="submit the signed app to Apple and staple the ticket "
+                          "(needs --macos-sign-identity and credentials)")
+    mac.add_argument("--macos-keychain-profile", metavar="NAME",
+                     help="notarytool keychain profile ('xcrun notarytool store-credentials'; "
+                          f"env {signing.ENV_NOTARY_PROFILE})")
+    mac.add_argument("--macos-apple-id", metavar="ID",
+                     help=f"Apple ID for notarization (env {signing.ENV_NOTARY_APPLE_ID}); the "
+                          f"app-specific password is read from ${signing.ENV_NOTARY_PASSWORD}")
+    mac.add_argument("--macos-team-id", metavar="ID",
+                     help=f"team id for notarization (env {signing.ENV_NOTARY_TEAM_ID})")
+    win = p.add_argument_group("Windows signing", "default: unsigned (SmartScreen warns)")
+    win.add_argument("--windows-sign-pfx", metavar="FILE",
+                     help="Authenticode certificate (.pfx); its password is read from "
+                          f"${signing.ENV_WINDOWS_PFX_PASSWORD} (env {signing.ENV_WINDOWS_PFX})")
+    win.add_argument("--windows-sign-thumbprint", metavar="SHA1",
+                     help="sign with a certificate in the Windows store / on a hardware token")
+    win.add_argument("--windows-sign-args", nargs=argparse.REMAINDER, metavar="ARG",
+                     help="extra signtool arguments (e.g. /dlib ... for a cloud signing "
+                          "service); give last: takes all remaining arguments")
+    win.add_argument("--windows-timestamp-url", default=signing.DEFAULT_TIMESTAMP_URL,
+                     help="RFC 3161 timestamp server (default: %(default)s; empty: none)")
+    win.add_argument("--signtool", default="signtool", metavar="PATH",
+                     help="signtool.exe from the Windows SDK (default: from PATH)")
     p.add_argument("--python", default=sys.executable,
                    help="Python with Nuitka and the app installed (default: this one)")
     p.add_argument("--dry-run", action="store_true", help="print the Nuitka command only")
@@ -410,6 +447,13 @@ def lib_dir_in_app(app: str, platform: str) -> str:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     platform = host_target() or "linux"
+    sign = signing.from_args(args)
+    problems = signing.validate(sign, platform)
+    if problems:
+        raise SystemExit("\n".join(problems))
+    if platform == "linux" and (sign.windows_enabled or sign.macos_notarize
+                                or not sign.macos_ad_hoc):
+        print("note: signing options are ignored on Linux", file=sys.stderr)
     ghostty_lib = None
     if platform != "linux":
         ghostty_lib = os.path.join(puikit_dir(), "_bin", library_name(platform))
@@ -454,8 +498,8 @@ def main(argv: list[str] | None = None) -> int:
             os.makedirs(lib_dir, exist_ok=True)
             shutil.copy2(ghostty_lib, target)
             print(f"copied {ghostty_lib} -> {target}")
-            if platform == "macos":
-                subprocess.run(["codesign", "--force", "--deep", "--sign", "-", app], check=True)
+            if platform == "macos" and sign.macos_ad_hoc:
+                signing.sign_macos_ad_hoc(app)
     if platform == "macos":
         listings = otool_listings(app)
         too_new = check_macos_min(app, args.macos_min, listings)
@@ -477,6 +521,17 @@ def main(argv: list[str] | None = None) -> int:
                 "<name>). --no-bundle-check builds anyway.")
         if not outside:
             print(f"all {len(listings)} binaries load only libraries in the app or in macOS")
+        if not sign.macos_ad_hoc:
+            signing.sign_macos(app, list(listings), sign)
+            if sign.macos_notarize:
+                signing.notarize_macos(app, sign)
+        else:
+            print("signed ad hoc: runs on this Mac only (see --macos-sign-identity)")
+    elif platform.startswith("windows"):
+        if sign.windows_enabled:
+            signing.sign_windows(app, slug(args.name), sign)
+        else:
+            print("not signed (see --windows-sign-pfx); SmartScreen will warn on other PCs")
     print(f"built {app} ({tree_size_mb(app):.0f} MB)")
     return 0
 

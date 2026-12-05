@@ -3,10 +3,10 @@
 A TUI's GUI entry point (what Nuitka compiles) calls :func:`run`::
 
     from tuihost import bundle
-    from f5_browser.__main__ import main
+    from my_tui.__main__ import main
 
     if __name__ == "__main__":
-        bundle.run(main, title="F5 Browser")
+        bundle.run(main, title="My TUI")
 
 Launched normally, it opens the host window and runs *itself* again inside the
 embedded terminal with ``TUIHOST_CHILD=1`` set; that second process sees the
