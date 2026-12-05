@@ -5,6 +5,9 @@ embedded terminal (PuiKit `TerminalView` + libghostty-vt), so it gets a Dock/Tas
 presence like a desktop app. It can also package a TUI as a standalone macOS app or
 Windows executable.
 
+TUI Host uses Nuitka to compile the Python code and create the executables for packaging
+and distribution.
+
 > Status: alpha. macOS is tested; Windows support (host, build and signing) is
 > **experimental and not verified on real hardware**.
 
