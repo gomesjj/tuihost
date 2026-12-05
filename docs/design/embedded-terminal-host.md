@@ -19,12 +19,12 @@ macOS, yet integrate poorly with the desktop:
 
 - Native window per app (Dock/Taskbar icon, app name, menu) hosting an embedded terminal.
 - Framework-agnostic: any TUI (Textual, PuiKit, curses, …) runs unchanged.
-- No changes to f5-browser's Textual code, look and feel.
+- No changes to the hosted TUI's code, look and feel.
 - macOS and Windows; Linux keeps the existing terminal-only build.
 
 ### Non-goals
 
-- Migrating f5-browser from Textual to PuiKit.
+- Migrating a hosted TUI from Textual (or any framework) to PuiKit.
 - Writing our own GUI toolkit or terminal renderer.
 - SwiftUI/Swift host (adds a second language and toolchain for no gain).
 
@@ -65,14 +65,13 @@ the TUI framework.
 └───────────────┬───────────────────────────────────────┘
                 │ PTY
         ┌───────▼────────┐
-        │ child TUI      │  e.g. f5-browser (Textual), unchanged
+        │ child TUI      │  e.g. a Textual app, unchanged
         └────────────────┘
 ```
 
 ### Repository layout
 
 ```txt
-main.py                     ← checkout entry point, like PuiKit's examples
 tuihost/
   __init__.py               ← public API: HostConfig, run(), __version__
   __main__.py               ← `python -m tuihost`
@@ -88,8 +87,11 @@ tuihost/
                               exclusions, minimum-macOS and self-contained checks,
                               dependency check, notices
   deps.py                   ← build venv's runtime closure + provenance/version checks
-                              (stdlib only; adapted from XeFM, MIT)
-  notices.py                ← THIRD_PARTY_NOTICES.txt generator (adapted from XeFM, MIT)
+                              (stdlib only; adapted from an MIT-licensed tool)
+  notices.py                ← THIRD_PARTY_NOTICES.txt generator (adapted likewise)
+  signing.py                ← macOS Developer ID + notarization, Windows Authenticode
+  templates.py              ← copies script_templates/ into an application's repo
+  script_templates/         ← build_macos.sh, build_windows.ps1 (generic templates)
   licenses/                 ← license texts not shipped by a dist-info (Ghostty's)
   wheelhouse.py             ← offline wheelhouse: wheels + libghostty-vt zips
   _terminal.py              ← HostTerminalView: TerminalView + size reports (workaround)
@@ -98,7 +100,11 @@ tests/
   test_bundle.py            ← bundle relaunch logic, Nuitka command construction
   test_deps.py              ← closure, markers, exclusions, provenance/version checks
   test_notices.py           ← license text sources, strict mode, rendering
+  test_signing.py           ← signing/notarization command construction and validation
+  test_templates.py         ← template script copying
+  test_wheelhouse.py        ← pip wheel command construction
   manual/mouse_probe.py     ← prints raw mouse bytes (run inside the host)
+scripts/release_preflight.py ← checks before tagging a release
 docs/design/
 ```
 
@@ -112,8 +118,7 @@ tuihost [--backend B] [--title T] [--cols N] [--rows N] [--font-size PT]
         [--keep-open close|on-error|always] [--] [command ...]
 ```
 
-Equivalent entry points: `python main.py …`, `python -m tuihost …`, `tuihost …`
-(console script).
+Equivalent entry points: `python -m tuihost …` and `tuihost …` (console script).
 
 | Option | Default | Notes |
 | --- | --- | --- |
@@ -133,10 +138,10 @@ Equivalent entry points: `python main.py …`, `python -m tuihost …`, `tuihost
 Examples:
 
 ```sh
-python main.py                                        # shell in a native window
-python main.py --backend tui                          # nested in the current terminal
-python main.py --title "F5 Browser" -- f5-browser --debug
-python main.py --cols 160 --rows 48 --font-size 13 -- apic-browser
+tuihost                                        # shell in a native window
+tuihost --backend tui                          # nested in the current terminal
+tuihost --title "My TUI" -- my-tui --debug
+tuihost --cols 160 --rows 48 --font-size 13 -- my-other-tui
 ```
 
 Process exit code: the child's exit code (1 if killed by a signal; 0 if the window was
@@ -147,7 +152,7 @@ closed while it was running); 2 if the embedded terminal is unavailable.
 ```python
 from tuihost import HostConfig, run
 
-raise SystemExit(run(HostConfig(argv=["f5-browser"], title="F5 Browser"), backend="gui"))
+raise SystemExit(run(HostConfig(argv=["my-tui"], title="My TUI"), backend="gui"))
 ```
 
 ### Host behaviour
@@ -186,7 +191,7 @@ raise SystemExit(run(HostConfig(argv=["f5-browser"], title="F5 Browser"), backen
 
 ### Multiple windows
 
-Testers open several sessions of a tool at once (one per F5 LTM / Cisco APIC), as
+Users often want several sessions of a tool at once (one per device or server), as
 they would by starting it several times in a terminal. tuihost does this in **one
 process with one Dock/Taskbar icon**: each window is a *session* — a PuiKit window, a
 `Panel` and a `HostTerminalView` running **its own child process**, so sessions are as
@@ -253,7 +258,7 @@ later, separate app.
 
 Diagnostics: `tests/manual/mouse_probe.py [--pixels]` enables mouse tracking (as Textual
 does) and prints the raw bytes received. Run it *inside* the host:
-`python main.py -- python3 tests/manual/mouse_probe.py`.
+`tuihost -- python3 tests/manual/mouse_probe.py` (from a checkout).
 
 ### Not yet implemented
 
@@ -284,7 +289,7 @@ and defaults to a *checkout's* `puikit/_bin/`. Ours:
 | Use | Command |
 | --- | --- |
 | Dev setup / build machine with internet | `python -m tuihost.fetch_libghostty` |
-| Offline lab: install from a carried zip | `python -m tuihost.fetch_libghostty --zip ghostty-vt-1.0.1-….zip` |
+| Test machine without internet: install from a carried zip | `python -m tuihost.fetch_libghostty --zip ghostty-vt-1.0.1-….zip` |
 | Prepare an offline bundle (any OS) | `python -m tuihost.fetch_libghostty --download-only DIR --target all` |
 | Packaging into another directory | `… --dest build/…/puikit/_bin` (and `--target` when cross-staging Windows) |
 
@@ -293,7 +298,7 @@ and defaults to a *checkout's* `puikit/_bin/`. Ours:
 - Every download and every `--zip` is checked against the SHA-256 in `PINS` (copied from
   PuiKit; a new libghostty version needs a new row).
 - macOS links the xcframework's static `.a` into a universal `.dylib` with `clang`
-  (needs Xcode CLT, also in the lab); Windows just extracts the DLL.
+  (needs Xcode CLT, also on an offline build machine); Windows just extracts the DLL.
 - After a native install it loads the library and checks the version it reports;
   already-installed matching versions are left alone (`--force` reinstalls).
 - `tuihost` prints this command when the library is missing.
@@ -308,7 +313,7 @@ python3 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
 .venv/bin/python -m tuihost.fetch_libghostty
 .venv/bin/python -m pytest
-.venv/bin/python main.py
+.venv/bin/python -m tuihost
 ```
 
 ---
@@ -316,7 +321,7 @@ python3 -m venv .venv
 ## Packaging
 
 **Model (decided): one app per tool.** Each TUI repo builds its own desktop app
-(`F5 Browser.app`, `f5-browser` installer, …) with tuihost, PuiKit and libghostty-vt
+(`My TUI.app`, a `my-tui` installer, …) with tuihost, PuiKit and libghostty-vt
 bundled in. tuihost stays a separate package the TUI depends on (`gui` extra); users
 install one thing per tool, and each app has its own name, icon, Dock/Taskbar entry
 and remembered window settings.
@@ -326,11 +331,11 @@ and remembered window settings.
 The compiled app is both the host window and the TUI it hosts:
 
 ```python
-# f5_browser/gui.py — the script Nuitka compiles
-from f5_browser.__main__ import main
+# my_tui/gui.py — the script Nuitka compiles
+from my_tui.__main__ import main
 from tuihost import bundle
 
-bundle.run(main, title="F5 Browser", cols=160, rows=48)
+bundle.run(main, title="My TUI", cols=160, rows=48)
 ```
 
 1. Launched normally: opens the host window and runs **itself** again inside the
@@ -348,17 +353,18 @@ Relaunch command: compiled, the binary itself — `__compiled__.original_argv0`
 From source, `sys.orig_argv` (interpreter, flags, script or `-m module`). Nuitka's
 fork-bomb guard only reacts to `-c`/`-m` arguments, which the relaunch never passes.
 Verified with a compiled build on Linux (binary relaunches itself and the child runs
-`main()`). **Verified on macOS (Tahoe):** `F5 Browser.app` starts from Finder, with
+`main()`). **Verified on macOS (Tahoe):** a test application's `.app` starts from Finder, with
 the TUI and all macOS integration working.
 
 ### Build: `tuihost.build`
 
 ```sh
-python -m tuihost.build f5_browser/gui.py --name "F5 Browser" --package f5_browser \
-    --version 2.0.9 [--icon f5.icns|f5.ico] [--bundle-id com.x.f5-browser] \
+python -m tuihost.build my_tui/gui.py --name "My TUI" --package my_tui \
+    --version 2.0.9 [--icon my-tui.icns|my-tui.ico] [--bundle-id com.example.my-tui] \
     [--macos-min 15.0] [--keep-cjk-fonts] [--output-dir dist] \
     [--windows-console-mode hide] [--no-notices] [--notices-allow-missing] \
     [--no-bundle-check] \
+    [--macos-sign-identity ID [--macos-notarize ...]] [--windows-sign-pfx FILE] \
     [--dry-run] [-- <nuitka options>]
 ```
 
@@ -390,7 +396,7 @@ packages as bytecode restores normal frames.
 | Noto CJK fonts (`puikit/fonts/*CJK*`; `--keep-cjk-fonts` keeps them) | Optional in PuiKit; the OS's CJK fallback is used | 32 MB |
 | pytest / setuptools (`--noinclude-{pytest,setuptools}-mode=nofollow`) | Not runtime dependencies | varies |
 
-Measured on `F5 Browser.app` (python.org Python 3.15, offline wheelhouse build): **176 MB → 121.2 MB**, all features working.
+Measured on a test application (python.org Python 3.15, offline wheelhouse build): **176 MB → 121.2 MB**, all features working.
 
 Exclusions use `--nofollow-import-to` / `--noinclude-data-files`. A static scan confirms
 none of the excluded modules is imported at module level on the macOS path (PuiKit,
@@ -425,7 +431,7 @@ macOS's own `/usr/lib/` and `/System/` are fine, and so is a weak dependency tha
 there. Anything resolving outside the app, or nowhere, is listed and **stops the build**
 (`--no-bundle-check` to build anyway). Not reported: a library's own install name
 (`LC_ID_DYLIB`, which `otool -L` lists first) and a stale `LC_RPATH` nothing resolves
-through. The idea comes from XeFM's `tools/check_bundle_self_contained.py` (MIT); found
+through. The idea comes from an MIT-licensed bundle checker; found
 real build-machine references on the first manual run.
 
 The usual cause is a dependency pip **compiled on the build Mac** because no wheel of
@@ -434,7 +440,7 @@ then finds Homebrew's OpenSSL by itself, without any environment variable, even 
 python.org Python. Seen with cryptography (`_rust.abi3t-darwin.so` linking
 `/opt/homebrew/opt/openssl@3`); `pip install --force-reinstall --only-binary=:all:
 cryptography` fixed it (the official wheels link OpenSSL statically). `tuihost.wheelhouse`
-and f5-browser's `build_macos.sh` pass `--prefer-binary`, so pip takes the newest release
+and the template build scripts pass `--prefer-binary`, so pip takes the newest release
 *with* a wheel rather than compiling a newer sdist.
 
 #### Always included
@@ -443,16 +449,16 @@ and f5-browser's `build_macos.sh` pass `--prefer-binary`, so pip takes the newes
 `--include-data-files=<installed puikit/_bin/lib>=puikit/_bin/<lib>`, where PuiKit
 looks for it (`__file__`-relative, so standalone layouts work). If Nuitka drops the
 library (it may treat a `.dylib` as a DLL rather than data), the build copies it in and
-re-signs the bundle ad hoc. `--output-folder-name` names the `.app`/`.dist` (Nuitka
+re-signs the bundle ad hoc (see *Signing*). `--output-folder-name` names the `.app`/`.dist` (Nuitka
 would otherwise use the script name, e.g. `gui.dist`). `--assume-yes-for-downloads`
-lets Nuitka fetch its Windows toolchain unattended (pre-seed for the offline lab).
+lets Nuitka fetch its Windows toolchain unattended (pre-seed it on an offline machine).
 
 #### Dependency check and third-party notices
 
 Before Nuitka runs (also with `--dry-run`), `tuihost.deps` is run by the build
 interpreter (`--python`) and resolves, from the installed metadata, the runtime closure
-of the app's distributions (`--package` mapped to its distribution, e.g. `f5_browser` →
-`f5-browser`) and tuihost: environment markers evaluated for this machine, extras-only
+of the app's distributions (`--package` mapped to its distribution, e.g. `my_tui` →
+`my-tui`) and tuihost: environment markers evaluated for this machine, extras-only
 dependencies left out, and distributions whose every top-level module is excluded from
 the build (`NOFOLLOW`: Pillow and numpy on macOS, PyObjC on Windows) left out too. The
 app and tuihost are first-party: built from source, so they can be editable or local.
@@ -483,97 +489,114 @@ still without text stops the build**; `--notices-allow-missing` leaves it out wi
 warning, `--no-notices` skips the file. The notices list the closure, a superset of what
 Nuitka actually compiles in (a dependency nothing imports is listed but not bundled).
 
-Both come from XeFM's bundle tooling (`tools/collect_dependencies.py`,
-`tools/generate_third_party_notices.py`, MIT). XeFM's other job there, copying the
+Both were adapted from an MIT-licensed bundle tooling set (a dependency collector and a
+notices generator). Its other job, copying the
 closure's files into the bundle, is not needed: Nuitka follows imports and compiles in
 only what is reached, which is already finer than whole distributions.
 
-### Per-TUI repo (f5-browser as the reference)
+### Per-TUI repo (the "build application")
 
-- `f5_browser/gui.py` (above); falls back to `main()` if tuihost isn't installed.
-- `pyproject.toml`: `gui = ["tuihost>=0.1.0"]` extra (no git URL, so nothing needs
-  GitHub); console script `f5-browser-gui`.
-- `build_macos.sh`: venv `.venv-macos`; tuihost from `WHEELHOUSE` (offline),
-  `TUIHOST_SRC` (checkout → editable, `.whl` file, or git URL, the default); libghostty-vt
-  from the wheelhouse, `GHOSTTY_ZIP` or a download; `MACOS_MIN` (default 15.0), `PYTHON`;
-  runs `tuihost.build` with `PYTHONPATH` at the source tree → `dist-macos/F5 Browser.app`.
-- Windows: `build_windows.ps1` equivalent + Inno Setup script (to do).
+- `my_tui/gui.py` (above); falls back to `main()` if tuihost isn't installed.
+- `pyproject.toml`: `gui = ["tuihost>=0.1.0"]` extra; console script `my-tui-gui`.
+- `build_macos.sh` / `build_windows.ps1`: copied from `tuihost/script_templates/`
+  (`python -m tuihost.templates`) and edited for the app (name, package, entry, icon).
+  They create a venv, install tuihost from PyPI (or from a `WHEELHOUSE`, offline),
+  install libghostty-vt (`GHOSTTY_ZIP`, the wheelhouse, or a download), run
+  `tuihost.build` with `PYTHONPATH` at the source tree, and pass signing settings
+  through environment variables.
 - Nothing per-app for the dependency check and notices: they come with tuihost. The
-  build venv must have the app installed (`pip install -e .`, as `build_macos.sh` does)
+  build venv must have the app installed (`pip install -e .`, as the templates do)
   and PuiKit from an index or wheelhouse.
+- Windows: an installer (MSIX, Inno Setup) is not made yet.
 
 ### Open: Windows console mode (spike on Windows)
 
 The one executable is also the TUI run under ConPTY, so it must be a **console**
 program: a GUI-subsystem child gets no console from the pseudoconsole and the TUI has
 no stdin/stdout. Default `--windows-console-mode=hide` (console subsystem; a console
-created by an Explorer launch is hidden, likely a brief flash). Test on Windows:
+created by an Explorer launch is hidden, likely a brief flash). **Not verified on
+Windows.** Test:
 1. `hide`: does the host start cleanly from Explorer, and does the TUI run in it?
 2. If the flash is unacceptable: the host could detach (`FreeConsole`) at startup, or
    fall back to two executables (GUI host + console TUI) — two Nuitka builds.
 
-### Offline builds: wheels and wheelhouse
+### Offline builds: wheelhouse
 
-tuihost is not published. Two ways to avoid internet access at build time:
+With internet access the templates need nothing more than PyPI. Without it, build a
+wheelhouse on a machine with internet and the *same OS, architecture and Python
+version* as the build machine:
 
-- **Wheel only:** `pip wheel --no-deps -w dist <tuihost checkout>` →
-  `tuihost-0.1.0-py3-none-any.whl` (pure Python, any OS); `TUIHOST_SRC=<wheel>`.
-  Other dependencies still come from PyPI.
-- **Wheelhouse (fully offline):** on a machine with internet and the *same OS,
-  architecture and Python version* as the build machine:
+```sh
+python -m tuihost.wheelhouse ~/wheelhouse --app ~/repos/my-tui [--app …]
+```
 
-  ```sh
-  python -m tuihost.wheelhouse ~/wheelhouse --app ~/repos/f5-browser [--app …]
-  ```
-
-  It runs `pip wheel` for tuihost (`[build]`, so Nuitka), each app and their
-  dependencies, plus pip/setuptools/wheel (to install source checkouts with
-  `--no-build-isolation`), and saves the libghostty-vt zip(s) under `ghostty/`
-  (`--ghostty-target all` for every platform). Then `WHEELHOUSE=~/wheelhouse
-  ./build_macos.sh` uses `pip --no-index --find-links` only. Verified on Linux: an
-  f5-browser + tuihost wheelhouse (45 wheels, 61 MB) installs into a fresh venv with
-  no index, and `fetch_libghostty --zip` installs from it.
-
-Since `tuihost` is a bare requirement name, a future PyPI package of that name could
-be picked up by an *online* `pip install ".[gui]"` in an environment without tuihost;
-the build script always installs tuihost explicitly first, and the wheelhouse path uses
-`--no-index`.
+It runs `pip wheel` for tuihost (`[build]`, so Nuitka; from the checkout tuihost runs
+from, else from the package index), each app and their dependencies, plus
+pip/setuptools/wheel (to install source checkouts with `--no-build-isolation`), and
+saves the libghostty-vt zip(s) under `ghostty/` (`--ghostty-target all` for every
+platform). Then `WHEELHOUSE=~/wheelhouse ./build_macos.sh` uses
+`pip --no-index --find-links` only.
 
 On macOS Nuitka needs no downloads (it uses the system clang). On Windows it fetches
-MinGW64/ccache on first use; that cache must be carried into the lab separately.
+MinGW64/ccache on first use; that cache must be carried to an offline machine separately.
 
-### Signing (to do)
+### Signing
 
-macOS: Developer ID signing + notarization of the `.app` (Nuitka's ad-hoc signature is
-enough for local testing; Gatekeeper blocks it elsewhere). Windows: Authenticode for
-the exe and installer.
+`tuihost.signing` builds the command lines; `tuihost.build` runs them after the checks.
+
+**macOS.** Default: ad-hoc (`codesign --sign -`): runs on the building Mac only,
+Gatekeeper blocks it elsewhere. With `--macos-sign-identity "Developer ID Application:
+Name (TEAMID)"` (or `TUIHOST_MACOS_SIGN_IDENTITY`) every Mach-O file is signed,
+deepest first, then the bundle, with the hardened runtime, a secure timestamp and
+entitlements (`--macos-entitlements`, default: `allow-unsigned-executable-memory` for
+libffi closures and `disable-library-validation`). `--macos-notarize` then zips the
+app (`ditto`), runs `xcrun notarytool submit --wait`, staples (`xcrun stapler staple`)
+and validates. Credentials: a keychain profile (`--macos-keychain-profile`, created
+once with `xcrun notarytool store-credentials`; recommended), or `--macos-apple-id` +
+`--macos-team-id` with the app-specific password in `TUIHOST_NOTARY_PASSWORD`
+(notarytool takes it as an argument, so it is visible in the process list while it
+runs, and hidden in the build's own output). Needs a paid Apple Developer Program
+membership. The entitlements and the notarization flow are **not verified** against
+a real Developer ID.
+
+**Windows.** Default: unsigned (SmartScreen warns on other PCs). `--windows-sign-pfx`
+(password in `TUIHOST_WINDOWS_SIGN_PASSWORD`), `--windows-sign-thumbprint` (certificate in
+the store or on a hardware token) or raw `--windows-sign-args` (e.g. Azure Trusted
+Signing's `/dlib`) sign the `.exe` with `signtool sign /fd SHA256` plus a timestamp
+(`--windows-timestamp-url`) and verify it. **Not verified** on Windows. Options: an
+OV/EV code-signing certificate from a CA (since 2023 the key must be on a hardware
+token or HSM; EV builds SmartScreen reputation immediately); Azure Trusted Signing or
+SignPath (cloud services); an MSIX package signed with a certificate the user's PCs
+trust (an enterprise CA, or a self-signed one installed on them) for internal use.
 
 ---
 
-## Development & test workflow (offline lab)
+## Development & test workflow
 
-macOS/Windows test machines are in a lab with no internet or repo access. Code is
-developed here, copied over, then tested. Consequences:
+Machines to test on (macOS, Windows) may have no internet or repository access. Code
+is developed elsewhere, copied over, then tested. Consequences:
 
 - **Test locally what doesn't need a GUI:** `HostConfig`/CLI parsing, child argv/env
-  construction and lifecycle logic, using PuiKit's `MemoryBackend` (runs on Linux).
-- **Offline bundle** produced by a script (e.g. `scripts/make_offline_bundle.sh`), one zip
-  per target platform containing:
-  - source of `tuihost/` and the app(s) under test;
-  - a wheelhouse from `python -m tuihost.wheelhouse` (see Packaging), made on a machine of
+  construction, signing command construction and lifecycle logic, using PuiKit's
+  `MemoryBackend` (runs on Linux).
+- **Offline bundle**, one per target platform, containing:
+  - the source of the application(s) under test;
+  - a wheelhouse from `python -m tuihost.wheelhouse` (see above), made on a machine of
     the same OS/architecture/Python;
   - the libghostty-vt release zips from
     `python -m tuihost.fetch_libghostty --download-only bundle/ghostty --target all`
-    (any OS); in the lab `--zip` installs them, SHA-256-checked (the macOS link runs
-    there, with Xcode CLT). The Noto fonts come with the PuiKit wheel;
-  - a `install.sh` / `install.ps1` doing `pip install --no-index --find-links wheelhouse`.
+    (any OS); `--zip` installs them, SHA-256-checked (the macOS link runs there, with
+    Xcode CLT). The Noto fonts come with the PuiKit wheel.
 - **Nuitka downloads on first use:** on Windows it fetches MinGW64/ccache/Dependency Walker,
-  and on macOS it needs Xcode Command Line Tools. Pre-install these in the lab or copy
-  Nuitka's download cache; alternatively, build here/CI and copy only the built artefacts.
-- **Lab smoke checklist** (manual): launch; title follows the program; menu Copy/Paste and
+  and on macOS it needs Xcode Command Line Tools. Pre-install these or copy Nuitka's
+  download cache; alternatively, build elsewhere/CI and copy only the built artefacts.
+- **Smoke checklist** (manual): launch; title follows the program; menu Copy/Paste and
   About; zoom in/out/reset by menu and keys; resize; size, position and font restored on
   relaunch; mouse click/scroll/hover in Textual; Quit closes child; child exit closes
-  window; all three apps.
+  window; several test applications.
+- **Release:** bump `__version__` in `tuihost/__init__.py`, commit, run
+  `python scripts/release_preflight.py X.Y.Z`, tag `vX.Y.Z`, then
+  `python -m build && twine check --strict dist/* && twine upload dist/*`.
 
 ---
 
@@ -586,23 +609,23 @@ developed here, copied over, then tested. Consequences:
 | textual-serve + pywebview | No (Textual only) | Low | Rejected: framework-locked |
 | Own toolkit on libghostty-vt | Yes | Very high | Rejected: duplicates PuiKit |
 | Bundle/launch a third-party terminal | Yes | Low | Rejected: no Dock/Taskbar integration |
-| Migrate f5-browser to PuiKit | n/a | High | Rejected: full rewrite, different look and feel |
+| Migrate the hosted TUIs to PuiKit | n/a | High | Rejected: full rewrite, different look and feel |
 | ghostty-textual + pyghostty | No (Textual only) | High | Rejected (re-evaluated after macOS release): no Windows support; a Textual widget with no native windows, menu or Dock, so the GUI layer would still have to be written |
 
 ---
 
 ## Plan
 
-1. **Spike — done (passed):** f5-browser, f5-pool-members and apic-browser (all Textual)
-   run correctly inside `TerminalView`. Three consumers confirm the host should stay generic.
+1. **Spike — done (passed):** three Textual test applications run correctly inside
+   `TerminalView`, which confirms the host should stay generic.
 2. **Host package — done:** CLI, `HostConfig`, window, lifecycle, mouse fix, menu,
    shortcuts, font zoom, title following, remembered frame/font, libghostty fetcher;
    tests on `MemoryBackend`.
 3. **Packaging — macOS done:** one app per tool; `tuihost.bundle` (single executable),
-   `tuihost.build` (Nuitka, exclusions, minimum macOS 15 check), `tuihost.wheelhouse`
-   (offline); `F5 Browser.app` verified. Next: Windows console-mode spike + installer,
-   signing.
-4. **Adoption:** f5-browser build targets and README section.
+   `tuihost.build` (Nuitka, exclusions, minimum macOS 15 check, signing),
+   `tuihost.wheelhouse` (offline), template build scripts. Next: Windows console-mode
+   spike + installer, verifying signing with real certificates.
+4. **Adoption:** build scripts and a README section in each TUI repo.
 5. **Hardening:** CI matrix (macOS arm64/x86_64, Windows x64) with a launch smoke test;
    pin PuiKit and libghostty-vt.
 
@@ -613,11 +636,11 @@ developed here, copied over, then tested. Consequences:
 | Risk | Mitigation |
 | --- | --- |
 | `TerminalView` / `_ghostty.py` are labelled "prototype" (e.g. no bracketed paste yet) | Spike passed with three apps; report/contribute upstream |
-| Lab has no internet/repo access | Offline bundle (wheelhouse + libghostty + Nuitka caches); see above |
+| Test machines have no internet/repo access | Offline bundle (wheelhouse + libghostty + Nuitka caches); see above |
 | Single upstream maintainer | Pin version; MIT allows vendoring the pinned release if needed |
 | libghostty-vt C ABI changes | Pin to PuiKit's `LIBGHOSTTY_VERSION` (1.0.1); PuiKit checks library version compatibility |
 | Windows ConPTY / console-subsystem packaging | Resolve in spike; two-exe fallback |
-| Gatekeeper / SmartScreen warnings | Code signing and notarization |
+| Gatekeeper / SmartScreen warnings | Code signing and notarization (see *Signing*) |
 
 ---
 
@@ -626,5 +649,5 @@ developed here, copied over, then tested. Consequences:
 - Target OS/architectures (macOS arm64 only? Windows ARM64?).
 - Windows: does a single console-mode (`hide`) executable work, or are two needed?
   (spike; see Packaging)
-- Are code-signing certificates available (Apple Developer ID, Authenticode)?
+- Signing: which Windows route (certificate, cloud service, MSIX)?
 - ~~One host per app or a shared launcher?~~ Decided: one app per tool.

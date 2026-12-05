@@ -15,10 +15,10 @@ def test_defaults_run_shell():
 
 def test_command_after_double_dash_keeps_its_options():
     backend, config = parse_args(
-        ["--backend", "GUI", "--title", "F5", "--", "f5-browser", "--debug"])
+        ["--backend", "GUI", "--title", "Demo", "--", "demo-app", "--debug"])
     assert backend == "gui"
-    assert config.title == "F5"
-    assert config.argv == ["f5-browser", "--debug"]
+    assert config.title == "Demo"
+    assert config.argv == ["demo-app", "--debug"]
 
 
 def test_command_without_double_dash():
@@ -184,16 +184,16 @@ def test_host_action(key, mods, mac, action):
 
 
 def test_window_title():
-    config = HostConfig(title="F5 Browser")
-    assert config.window_title("") == "F5 Browser"
-    assert config.window_title("F5 Browser") == "F5 Browser"
-    assert config.window_title("vim") == "F5 Browser — vim"
+    config = HostConfig(title="Demo App")
+    assert config.window_title("") == "Demo App"
+    assert config.window_title("Demo App") == "Demo App"
+    assert config.window_title("vim") == "Demo App — vim"
     assert HostConfig(title="X", follow_title=False).window_title("vim") == "X"
 
 
 @pytest.mark.parametrize("args,name", [
-    (["--title", "F5 Browser"], "tuihost.f5-browser"),
-    (["--title", "F5 Browser", "--cols", "100"], None),
+    (["--title", "Demo App"], "tuihost.demo-app"),
+    (["--title", "Demo App", "--cols", "100"], None),
     (["--no-remember"], None),
 ])
 def test_frame_autosave_name(args, name):
@@ -268,7 +268,7 @@ def multi(host, monkeypatch):
     confirms = []
 
     def start(scenario, accept=True, **config):
-        app = HostApp(HostConfig(argv=["f5-browser"], env={"X": "1"}, **config), "memory")
+        app = HostApp(HostConfig(argv=["demo-app"], env={"X": "1"}, **config), "memory")
 
         def fake_confirm(session, message, button, then):
             confirms.append((session, message))
@@ -296,7 +296,7 @@ def test_new_app_and_shell_windows(multi):
     multi(scenario)
     assert seen["sessions"] == [("app", True), ("app", False), ("shell", False)]
     main, app2, shell = _FakeTerminal.instances
-    assert main.argv == app2.argv == ["f5-browser"] and app2.env["X"] == "1"
+    assert main.argv == app2.argv == ["demo-app"] and app2.env["X"] == "1"
     assert shell.argv is None and shell.env is None
     assert len(multi.backend.windows) == 2
 

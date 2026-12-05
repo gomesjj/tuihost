@@ -1,6 +1,6 @@
 """Collect everything needed to build a hosted app offline into one directory.
 
-    python -m tuihost.wheelhouse OUT --app ~/repos/f5-browser [--app ...]
+    python -m tuihost.wheelhouse OUT --app ~/repos/my-tui [--app ...]
 
 Run on a machine with internet, on the same OS, architecture and Python
 version as the build machine (wheels are platform specific). OUT then holds:
@@ -33,13 +33,16 @@ def tuihost_source() -> str | None:
     return root if os.path.exists(os.path.join(root, "pyproject.toml")) else None
 
 
-def pip_wheel_command(out: str, tuihost_src: str, apps: list[str],
+def pip_wheel_command(out: str, tuihost_src: str | None, apps: list[str],
                       python: str = sys.executable) -> list[str]:
+    # No checkout: tuihost, at the version running, from the package index.
+    requirement = (f"{tuihost_src}[build]" if tuihost_src
+                   else f"tuihost[build]=={__version__}")
     # --prefer-binary: an older release's wheel over compiling a newer sdist,
     # which on a Mac links whatever it finds there (Homebrew OpenSSL for
     # cryptography) and the app then won't run on another Mac.
     return [python, "-m", "pip", "wheel", "--prefer-binary", "--wheel-dir", out,
-            f"{tuihost_src}[build]", *apps, "pip", "setuptools", "wheel"]
+            requirement, *apps, "pip", "setuptools", "wheel"]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -55,14 +58,12 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     src = args.tuihost or tuihost_source()
-    if src is None:
-        raise SystemExit("tuihost is not running from a source checkout; pass --tuihost PATH")
     for app in args.app:
         if not os.path.exists(os.path.join(app, "pyproject.toml")):
             raise SystemExit(f"{app}: no pyproject.toml")
 
     os.makedirs(args.out, exist_ok=True)
-    subprocess.run(pip_wheel_command(args.out, os.path.abspath(src),
+    subprocess.run(pip_wheel_command(args.out, os.path.abspath(src) if src else None,
                                      [os.path.abspath(a) for a in args.app]), check=True)
 
     target = args.ghostty_target or host_target()

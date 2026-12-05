@@ -64,10 +64,10 @@ def test_render_groups_identical_texts(tmp_path):
     extra = tmp_path / "OFL.txt"
     extra.write_text("OFL text")
     out = tmp_path / notices.FILENAME
-    notices.write_notices(out, "F5 Browser", [a, b], [("Noto fonts (OFL)", extra)])
+    notices.write_notices(out, "Demo App", [a, b], [("Noto fonts (OFL)", extra)])
     text = out.read_text()
     assert text.startswith("=" * 80 + "\nTHIRD-PARTY SOFTWARE NOTICES")
-    assert "F5 Browser bundles" in text
+    assert "Demo App bundles" in text
     assert text.count(MIT_TEXT) == 1
     assert "  - alpha 1.0 — MIT\n  - beta 2.0 — MIT\n" in text
     assert "Noto fonts (OFL)\n" in text and "OFL text" in text

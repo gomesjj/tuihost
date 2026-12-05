@@ -48,14 +48,14 @@ def test_host_relaunches_self_as_child(env):
 
     env.setattr("tuihost.cli.default_backend", lambda: "gui")
     env.setattr("tuihost.run", fake_run)
-    env.setattr(bundle, "self_command", lambda: ["/app/F5 Browser", "--x"])
+    env.setattr(bundle, "self_command", lambda: ["/app/Demo App", "--x"])
     calls = []
-    assert bundle.run(_main(0, calls), title="F5 Browser", cols=100, exit=False) == 5
+    assert bundle.run(_main(0, calls), title="Demo App", cols=100, exit=False) == 5
     config = seen["config"]
     assert seen["backend"] == "gui" and calls == []
-    assert config.argv == ["/app/F5 Browser", "--x"]
+    assert config.argv == ["/app/Demo App", "--x"]
     assert config.env == {bundle.CHILD_ENV: "1"}
-    assert (config.title, config.cols) == ("F5 Browser", 100)
+    assert (config.title, config.cols) == ("Demo App", 100)
 
 
 def test_missing_terminal_without_tty_fails(env):
@@ -76,17 +76,17 @@ def test_self_command_from_source(env):
     env.setattr(sys, "orig_argv", ["/usr/bin/python3", "-X", "dev", "gui.py", "--debug"])
     env.setattr(sys, "argv", ["gui.py", "--debug"])
     assert bundle.self_command() == ["/usr/bin/python3", "-X", "dev", "gui.py", "--debug"]
-    env.setattr(sys, "orig_argv", ["/usr/bin/python3", "-m", "f5_browser.gui"])
-    env.setattr(sys, "argv", ["/src/f5_browser/gui.py"])
-    assert bundle.self_command() == ["/usr/bin/python3", "-m", "f5_browser.gui"]
+    env.setattr(sys, "orig_argv", ["/usr/bin/python3", "-m", "demo_app.gui"])
+    env.setattr(sys, "argv", ["/src/demo_app/gui.py"])
+    assert bundle.self_command() == ["/usr/bin/python3", "-m", "demo_app.gui"]
 
 
 def test_self_command_compiled(env):
     from types import SimpleNamespace
 
-    exe = "/Applications/F5 Browser.app/Contents/MacOS/f5-browser"
+    exe = "/Applications/Demo App.app/Contents/MacOS/demo-app"
     env.setattr(bundle, "is_compiled", lambda: True)
-    env.setattr(sys, "executable", "/Applications/F5 Browser.app/Contents/MacOS/python")
+    env.setattr(sys, "executable", "/Applications/Demo App.app/Contents/MacOS/python")
     env.setattr(sys, "argv", [exe, "--debug"])
     assert bundle.self_command() == [exe, "--debug"]  # fallback: argv[0]
     env.setitem(bundle.__dict__, "__compiled__",
@@ -97,7 +97,7 @@ def test_self_command_compiled(env):
 def _build_args(*extra):
     from tuihost.build import parse_args
 
-    return parse_args(["f5_browser/gui.py", "--name", "F5 Browser", "--package", "f5_browser",
+    return parse_args(["demo_app/gui.py", "--name", "Demo App", "--package", "demo_app",
                        "--icon", "icon.file", "--version", "2.0.9-rc1", "--python", "py",
                        *extra])
 
@@ -108,20 +108,20 @@ def test_build_command_macos():
     args = _build_args("--", "--jobs=2")
     cmd = nuitka_command(args, "macos", "/venv/puikit/_bin/libghostty-vt.dylib")
     assert cmd[:4] == ["py", "-m", "nuitka", "--mode=app"]
-    for opt in ("--output-filename=f5-browser", "--include-package-data=puikit",
-                "--include-package-data=f5_browser",
+    for opt in ("--output-filename=demo-app", "--include-package-data=puikit",
+                "--include-package-data=demo_app",
                 "--include-data-files=/venv/puikit/_bin/libghostty-vt.dylib"
                 "=puikit/_bin/libghostty-vt.dylib",
                 "--noinclude-custom-mode=objc:bytecode",
                 "--noinclude-custom-mode=PyObjCTools:bytecode",
-                "--macos-app-name=F5 Browser",
-                "--macos-signed-app-name=com.tuihost.f5-browser",
+                "--macos-app-name=Demo App",
+                "--macos-signed-app-name=com.tuihost.demo-app",
                 "--macos-app-version=2.0.9-rc1", "--macos-app-icon=icon.file"):
         assert opt in cmd
-    assert cmd[-2:] == ["--jobs=2", "f5_browser/gui.py"]
+    assert cmd[-2:] == ["--jobs=2", "demo_app/gui.py"]
     assert not any(c.startswith("--windows") for c in cmd)
-    assert "--output-folder-name=F5 Browser" in cmd
-    assert app_path(args, "macos") == "dist/F5 Browser.app"
+    assert "--output-folder-name=Demo App" in cmd
+    assert app_path(args, "macos") == "dist/Demo App.app"
     with_notices = nuitka_command(args, "macos", None, "dist/THIRD_PARTY_NOTICES.txt")
     assert "--include-data-files=dist/THIRD_PARTY_NOTICES.txt=THIRD_PARTY_NOTICES.txt" in with_notices
 
@@ -130,8 +130,8 @@ def test_build_command_windows():
     from tuihost.build import nuitka_command
 
     cmd = nuitka_command(_build_args(), "windows-x64", r"C:\venv\puikit\_bin\ghostty-vt.dll")
-    for opt in ("--mode=standalone", "--windows-console-mode=hide", "--output-folder-name=f5-browser",
-                "--product-name=F5 Browser", "--product-version=2.0.9",
+    for opt in ("--mode=standalone", "--windows-console-mode=hide", "--output-folder-name=demo-app",
+                "--product-name=Demo App", "--product-version=2.0.9",
                 "--file-version=2.0.9", "--windows-icon-from-ico=icon.file"):
         assert opt in cmd
     assert not any(c.startswith("--macos") for c in cmd)
@@ -214,10 +214,10 @@ def test_parse_load_commands():
 def test_check_self_contained(tmp_path):
     from tuihost.build import check_self_contained
 
-    app = tmp_path / "F5 Browser.app"
+    app = tmp_path / "Demo App.app"
     macos = app / "Contents" / "MacOS"
     (macos / "lib").mkdir(parents=True)
-    exe, lib = macos / "f5-browser", macos / "lib" / "libfoo.dylib"
+    exe, lib = macos / "demo-app", macos / "lib" / "libfoo.dylib"
     exe.write_bytes(b"")
     lib.write_bytes(b"")
     external = tmp_path / "opt" / "libssl.dylib"
@@ -235,6 +235,6 @@ def test_check_self_contained(tmp_path):
                          ("LC_LOAD_DYLIB", "name", "@loader_path/libgone.dylib")),
     }
     assert check_self_contained(str(app), listings) == [
-        ("Contents/MacOS/f5-browser", str(external), str(external)),
+        ("Contents/MacOS/demo-app", str(external), str(external)),
         ("Contents/MacOS/lib/libfoo.dylib", "@loader_path/libgone.dylib", None),
     ]

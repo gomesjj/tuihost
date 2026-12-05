@@ -1,6 +1,6 @@
 """What a hosted app ships, and whether the build venv may ship it.
 
-    python -m tuihost.deps --package f5_browser [--exclude-import PIL ...]
+    python -m tuihost.deps --package my_tui [--exclude-import PIL ...]
 
 Run with the *build* interpreter (``tuihost.build`` does this itself); prints a
 JSON report on stdout:

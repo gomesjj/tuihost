@@ -4,15 +4,21 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tuihost"
-description = "TuiHost - package for running any TUI as a child process on a PTY"
+description = "Run any TUI in a native desktop window, and bundle it as a macOS/Windows app"
 license = "MIT"
+license-files = ["LICENSE"]
 authors = [ { name = "devttyp0" } ]
+keywords = ["tui", "terminal", "gui", "pty", "nuitka", "packaging"]
 requires-python = ">=3.10"
 dynamic = [ "version", "readme" ]
 classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: MacOS X",
+    "Environment :: Win32 (MS Windows)",
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Software Development :: Build Tools",
     "Topic :: Software Development :: User Interfaces",
     "Topic :: Terminals",
 ]
@@ -22,20 +28,25 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "build", "twine"]
 build = ["nuitka>=4.4"]
+
+[project.urls]
+Homepage = "https://github.com/gomesjj/tuihost"
+Issues = "https://github.com/gomesjj/tuihost/issues"
 
 [project.scripts]
 tuihost = "tuihost.cli:main"
 tuihost-fetch-libghostty = "tuihost.fetch_libghostty:main"
 tuihost-build = "tuihost.build:main"
 tuihost-notices = "tuihost.notices:main"
+tuihost-templates = "tuihost.templates:main"
 
 [tool.setuptools.packages.find]
 include = ["tuihost*"]
 
 [tool.setuptools.package-data]
-tuihost = ["licenses/*.txt"]
+tuihost = ["licenses/*.txt", "script_templates/*"]
 
 [tool.setuptools.dynamic]
 version = { attr = "tuihost.__version__" }
