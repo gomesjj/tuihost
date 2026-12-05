@@ -7,7 +7,7 @@ name = "tuihost"
 description = "Run any TUI in a native desktop window, and bundle it as a macOS/Windows app"
 license = "MIT"
 license-files = ["LICENSE"]
-authors = [ { name = "devttyp0" } ]
+authors = [ { name = "gomesjj" } ]
 keywords = ["tui", "terminal", "gui", "pty", "nuitka", "packaging"]
 requires-python = ">=3.10"
 dynamic = [ "version", "readme" ]
