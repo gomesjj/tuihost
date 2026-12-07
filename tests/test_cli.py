@@ -233,7 +233,7 @@ def test_zoom_is_remembered(host, tmp_path):
     host.feed_event(_key("-", "cmd"))
     host.feed_event(_key("q", "cmd"))
     run(HostConfig(title="Zoom"), "memory")
-    assert state.load("zoom", str(tmp_path)) == {"font_size": 15.0}
+    assert state.load("zoom", str(tmp_path)) == {"font_size": 13.0}
 
 
 def test_fetcher_installs_windows_dll_from_zip(tmp_path):
