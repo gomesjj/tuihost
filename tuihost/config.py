@@ -9,7 +9,7 @@ DEFAULT_TITLE = "TUI Host"
 DEFAULT_COLS = 120
 DEFAULT_ROWS = 36
 #: PuiKit's macOS and Windows default base font size (points).
-DEFAULT_FONT_SIZE = 14.0
+DEFAULT_FONT_SIZE = 12.0
 MIN_FONT_SIZE, MAX_FONT_SIZE = 8.0, 36.0
 
 #: What happens to the window when the child exits.
