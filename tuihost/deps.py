@@ -240,10 +240,17 @@ def excluded_dists(exclude_imports, mapping) -> set[str]:
 
 
 def python_license() -> str | None:
-    for key in ("stdlib", "platstdlib"):
-        path = os.path.join(sysconfig.get_paths()[key], "LICENSE.txt")
-        if os.path.isfile(path):
-            return path
+    paths = sysconfig.get_paths()
+    dirs = [paths.get("stdlib"), paths.get("platstdlib")]
+    dirs += [os.path.dirname(d) for d in dirs[:1] if d]  # Windows: <install>\\LICENSE.txt
+    dirs += [sys.base_prefix, getattr(sys, "base_exec_prefix", None), sys.prefix]
+    for d in dirs:
+        if not d:
+            continue
+        for name in ("LICENSE.txt", "LICENSE"):
+            path = os.path.join(d, name)
+            if os.path.isfile(path):
+                return path
     return None
 
 

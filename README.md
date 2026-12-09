@@ -8,8 +8,7 @@ Windows executable.
 TUI Host uses Nuitka to compile the Python code and create the executables for packaging
 and distribution.
 
-> Status: alpha. macOS is tested; Windows support (host, build and signing) is
-> **experimental and not verified on real hardware**.
+> Status: alpha. macOS and Windows builds are tested.
 
 **Terminology.** Two places are used throughout:
 

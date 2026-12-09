@@ -42,8 +42,15 @@ $Py = Join-Path $VenvDir "Scripts\python.exe"
 $TuihostReq = if ($env:TUIHOST_VERSION) { $env:TUIHOST_VERSION } else { "tuihost" }
 
 function Invoke-Checked {
-    & $args[0] $args[1..($args.Count - 1)]
-    if ($LASTEXITCODE -ne 0) { throw "failed: $($args -join ' ')" }
+    # Each element is passed to the program as one argument, spaces included
+    # (the quotes in the error message below are only for display).
+    $Exe = $args[0]
+    $Rest = @($args | Select-Object -Skip 1)
+    & $Exe @Rest
+    if ($LASTEXITCODE -ne 0) {
+        $Shown = ($args | ForEach-Object { if ("$_" -match '\s') { "`"$_`"" } else { "$_" } }) -join ' '
+        throw "failed (exit code $LASTEXITCODE; the reason is in the output above): $Shown"
+    }
 }
 
 if (-not (Test-Path $Py)) {
