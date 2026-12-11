@@ -1,6 +1,6 @@
 """TUI Host - runs any TUI as a child process on a PTY."""
 
-__version__ = "0.4.1"
+__version__ = "0.4.2"
 
 from .config import HostConfig  # noqa: E402
 

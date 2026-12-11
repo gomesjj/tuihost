@@ -195,8 +195,7 @@ def nuitka_command(args: argparse.Namespace, platform: str, ghostty_lib: str | N
             cmd.append(f"--macos-app-icon={args.icon}")
     elif platform.startswith("windows"):
         cmd += [f"--windows-console-mode={args.windows_console_mode}",
-                f"--product-name={args.name}",
-                f"--mingw64",]
+                f"--product-name={args.name}",]
         number = numeric_version(args.version)
         if number:
             cmd += [f"--product-version={number}", f"--file-version={number}"]
