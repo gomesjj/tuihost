@@ -166,7 +166,7 @@ def nuitka_command(args: argparse.Namespace, platform: str, ghostty_lib: str | N
                    notices_file: str | None = None) -> list[str]:
     name_slug = slug(args.name)
     cmd = [args.python, "-m", "nuitka",
-           "--mode=app" if platform == "macos" else "--mode=standalone",
+           "--mode=app" if platform == "macos" else "--mode=onefile",
            "--assume-yes-for-downloads",
            f"--output-dir={args.output_dir}",
            f"--output-filename={name_slug}",
@@ -195,7 +195,8 @@ def nuitka_command(args: argparse.Namespace, platform: str, ghostty_lib: str | N
             cmd.append(f"--macos-app-icon={args.icon}")
     elif platform.startswith("windows"):
         cmd += [f"--windows-console-mode={args.windows_console_mode}",
-                f"--product-name={args.name}"]
+                f"--product-name={args.name}",
+                f"--mingw64",]
         number = numeric_version(args.version)
         if number:
             cmd += [f"--product-version={number}", f"--file-version={number}"]
