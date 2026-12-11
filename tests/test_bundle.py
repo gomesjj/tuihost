@@ -130,7 +130,7 @@ def test_build_command_windows():
     from tuihost.build import nuitka_command
 
     cmd = nuitka_command(_build_args(), "windows-x64", r"C:\venv\puikit\_bin\ghostty-vt.dll")
-    for opt in ("--mode=onefile", "--windows-console-mode=hide", "--output-folder-name=demo-app",
+    for opt in ("--mode=standalone", "--windows-console-mode=hide", "--output-folder-name=demo-app",
                 "--product-name=Demo App", "--product-version=2.0.9",
                 "--file-version=2.0.9", "--windows-icon-from-ico=icon.file"):
         assert opt in cmd

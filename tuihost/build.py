@@ -166,7 +166,7 @@ def nuitka_command(args: argparse.Namespace, platform: str, ghostty_lib: str | N
                    notices_file: str | None = None) -> list[str]:
     name_slug = slug(args.name)
     cmd = [args.python, "-m", "nuitka",
-           "--mode=app" if platform == "macos" else "--mode=onefile",
+           "--mode=app" if platform == "macos" else "--mode=standalone",
            "--assume-yes-for-downloads",
            f"--output-dir={args.output_dir}",
            f"--output-filename={name_slug}",
