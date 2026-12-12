@@ -201,7 +201,7 @@ python -m pytest -q
 
 # release: bump __version__ in tuihost/__init__.py, commit, then
 python scripts/release_preflight.py X.Y.Z
-git tag vX.Y.Z
+git tag vX.Y.Z && git push origin vX.Y.Z
 python -m build && twine check --strict dist/* && twine upload dist/*
 ```
 
